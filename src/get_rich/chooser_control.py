@@ -3,17 +3,16 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Sequence
 
-from rich.align import Align
 from rich.console import Console, RenderableType
 from rich.live import Live
-from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
-from . import BaseControl
+from .base_control import BaseControl
 from .key_reader import KeyReader
-from .styles import ChooserStyles, _ChooserStyles, _merge_styles
-from .messages import ChooserMessages, _ChooserMessages, _merge_messages
+from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
+from .chooser_messages import ChooserMessages, _ChooserMessages, _merge_messages
+from .text_buffer import TextBuffer, TextBufferStyle
 
 
 # TODO:
@@ -34,6 +33,7 @@ class Chooser(BaseControl):
         "page_up": ["PAGE_UP"],
         "page_down": ["PAGE_DOWN"],
         "backspace": ["BACKSPACE"],
+        "select": ["SPACE"],
     }
 
     SCROLL_TOP_OFFSET = 3
@@ -63,7 +63,6 @@ class Chooser(BaseControl):
         choices: Iterable[str],
         title_text: str = "",
         header_text: str = "",
-        header_location: str = "inside_top",
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
@@ -76,7 +75,6 @@ class Chooser(BaseControl):
         console: Console | None = None,
         transient: bool = True,
         keybindings: dict[str, Sequence[str]] | None = None,
-        reader: KeyReader | None = None,
         before_run: Callable[[], None] | None = None,
         after_run: Callable[[tuple[str, int] | None], None] | None = None,
         on_change: Callable[[], None] | None = None,
@@ -94,9 +92,6 @@ class Chooser(BaseControl):
                 Title text displayed at the top of the chooser
             header_text (str):
                 Header text displayed below the title
-            header_location (str):
-                Position of header: "inside_top", "outside_top", "inside_left",
-                "outside_left", "inside_right", "outside_right" (default: "inside_top")
             height (int | None):
                 Absolute height of the control including borders, title, header, and footer.
                 If specified, will pad with blank rows to reach this height. None = auto-size.
@@ -117,17 +112,24 @@ class Chooser(BaseControl):
                 Optional styles overrides. See ChooserStyles for defaults.
             messages (ChooserMessages | dict[str, Any] | None):
                 Optional messages overrides.
+            keybindings (dict[str, Sequence[str]] | None):
+                Optional key binding overrides merged with defaults.
+                Available actions: ``up``, ``down`` — navigate;
+                ``home``, ``end`` — jump to first/last item;
+                ``page_up``, ``page_down`` — scroll by one page;
+                ``confirm`` — confirm selection; ``cancel`` — exit
+                (transient only); ``backspace`` — delete filter character;
+                ``select`` — toggle selection (MultiChooser only).
         """
         super().__init__(
             console=console,
             transient=transient,
             keybindings=keybindings,
-            reader=reader,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
             on_key=on_key,
-            on_confirm=on_confirm,  # type: ignore
+            on_confirm=on_confirm,
             should_exit=should_exit,
         )
 
@@ -143,7 +145,6 @@ class Chooser(BaseControl):
             if header_text
             else None
         )
-        self.header_location: str = header_location
         self.height: int | None = height
         self.max_height: int | None = max_height
         self.width: int | None = width
@@ -151,7 +152,7 @@ class Chooser(BaseControl):
 
         # Filtering attributes
         self.enable_filtering: bool = enable_filtering
-        self.filter_text: str = ""
+        self._filter_buffer = TextBuffer(multiline=False)
         self.filtered_choices: list[Chooser.Choice] = []
 
         self._highlighted_index: int = 0
@@ -175,6 +176,17 @@ class Chooser(BaseControl):
                 if choice.value.plain.lower() == selected_value.lower():
                     self.highlighted_choice = choice
                     break
+
+    ################################################################@##########
+    # PROPERTY: filter_text
+    ################################################################@##########
+    @property
+    def filter_text(self) -> str:
+        return self._filter_buffer.value
+
+    @filter_text.setter
+    def filter_text(self, value: str) -> None:
+        self._filter_buffer.value = value
 
     ################################################################@##########
     # PROPERTY: highlighted_choice
@@ -219,7 +231,6 @@ class Chooser(BaseControl):
             else:
                 self.highlighted_choice = None
 
-
     ################################################################@##########
     # VIRTUAL: _validate_selection
     ################################################################@##########
@@ -235,22 +246,39 @@ class Chooser(BaseControl):
     ################################################################@##########
     def _handle_other_key(self, key: str) -> bool:
         """Handle any remaining keys. Can be overridden by subclasses."""
-        if self.enable_filtering:
-            if key in self.keybindings.get("backspace", []):
-                if self.filter_text:
-                    self.filter_text = self.filter_text[:-1]
-                    self._filter_choices()
-                return False
-            elif key == "SPACE":
-                # Special handling for space key
-                self.filter_text += " "
-                self._filter_choices()
-                return False
-            elif len(key) == 1 and key.isprintable():
-                self.filter_text += key
-                self._filter_choices()
-                return False
         return False
+
+    ################################################################@##########
+    # INTERNAL: _handle_filter_key
+    ################################################################@##########
+    def _handle_filter_key(self, key: str) -> bool:
+        if not self.enable_filtering:
+            return False
+
+        normalized_key = key
+        if key in self.keybindings.get("backspace", []):
+            normalized_key = "BACKSPACE"
+        elif key in self.keybindings.get("home", []):
+            normalized_key = "HOME"
+        elif key in self.keybindings.get("end", []):
+            normalized_key = "END"
+        elif key in self.keybindings.get("up", []):
+            normalized_key = "UP_ARROW"
+        elif key in self.keybindings.get("down", []):
+            normalized_key = "DOWN_ARROW"
+
+        previous_value = self.filter_text
+        previous_snapshot = self._filter_buffer.snapshot()
+        consumed = self._filter_buffer.handle_key(normalized_key)
+        if not consumed:
+            return False
+
+        if self.filter_text != previous_value:
+            self._filter_choices()
+        elif self._filter_buffer.snapshot() != previous_snapshot:
+            if self.on_change:
+                self.on_change(self)
+        return True
 
     ################################################################@##########
     # VIRTUAL: _render_header
@@ -263,9 +291,15 @@ class Chooser(BaseControl):
             displayed_items = len(display_choices)
             count_text = f"({displayed_items}/{total_items})"
 
-            cursor = Text.from_markup(self.styles.filter_cursor)
             filter_label = Text.from_markup(self.messages.filter_label)
-            filter_display = Text.assemble(filter_label, self.filter_text, cursor)
+            filter_display = self._filter_buffer.render(
+                prefix=filter_label,
+                styles=TextBufferStyle(
+                    input_style=self.styles.filter_input.input_style,
+                    caret_style=self.styles.filter_input.caret_style,
+                    caret_mode=self.styles.filter_input.caret_mode,
+                ),
+            )
 
             # Create a table to right-align the count
             header_table = Table.grid(expand=True)
@@ -273,19 +307,20 @@ class Chooser(BaseControl):
             header_table.add_column(justify="right", width=len(count_text) + 1)
             header_table.add_row(filter_display, count_text)
 
-            table.add_row(header_table, style=self.styles.filter_style)
+            table.add_row(header_table)
 
     ################################################################@##########
     # VIRTUAL: _render_footer
     ################################################################@##########
-    def _render_footer(
-        self, table: Table, display_choices: list[Chooser.Choice]
-    ) -> None:
-        """Render footer text from footer_parts. Can be overridden by subclasses."""
-        if self.footer_parts:
-            footer_text = Text(self.messages.footer_separator.join(self.footer_parts))
-            footer_text.justify = "center"
-            table.add_row(footer_text, style=self.styles.footer_style)
+    def _get_footer_renderable(
+        self, display_choices: list[Chooser.Choice]
+    ) -> RenderableType | None:
+        """Build footer content. Can be overridden by subclasses."""
+        return self._frame_build_footer_text(
+            footer_parts=self.footer_parts,
+            footer_separator=self.messages.footer_separator,
+            footer_style=self.styles.footer_style,
+        )
 
     ################################################################@##########
     # VIRTUAL: _render_choice_row
@@ -321,27 +356,12 @@ class Chooser(BaseControl):
         else:
             self._highlighted_index = 0
 
-        # Parse header location
-        is_header_inside = self.header_location.startswith("inside_")
-        is_header_side = (
-            "left" in self.header_location or "right" in self.header_location
+        layout = self._frame_resolve_layout(
+            width=self.width,
+            show_border=self.styles.show_border,
+            title=self.title_text,
+            header_location=self.styles.header_location,
         )
-        is_header_left = "left" in self.header_location
-        is_header_top = "top" in self.header_location
-
-        # Determine table sizing based on header configuration
-        if not is_header_inside and is_header_side:
-            # Outside side headers: choices auto-size
-            table_width, expand_table = None, False
-            title_width = 0
-        else:
-            # width=0 means expand, None means auto-size, >0 means fixed
-            border_width = 4 if self.styles.show_border else 0
-            title_width = (len(self.title_text) + 2) if self.title_text else 0
-            table_width = None
-            if self.width:
-                table_width = self.width - border_width
-            expand_table = self.width == 0
 
         # Create and populate the choices table
         choices_table = Table(
@@ -350,20 +370,10 @@ class Chooser(BaseControl):
             collapse_padding=True,
             show_edge=False,
             show_header=False,
-            expand=expand_table,
-            min_width=title_width,
+            expand=layout.expand,
+            min_width=layout.title_width,
         )
-        choices_table.add_column(width=table_width, no_wrap=True)
-
-        # When borderless, render title as part of choices table if present
-        if not self.styles.show_border and self.title_text:
-            self.title_text.justify = "center"
-            self.title_text.style = self.styles.header_style
-            choices_table.add_row(self.title_text)
-
-        # Render inside_top header in the choices table
-        if self.header_text and is_header_inside and is_header_top:
-            choices_table.add_row(self.header_text)
+        choices_table.add_column(width=layout.body_width, no_wrap=True)
 
         self._render_header(choices_table)
 
@@ -419,181 +429,21 @@ class Chooser(BaseControl):
             )
             choices_table.add_row(down_text)
 
-        # Pad with blank rows if absolute height is specified
-        if self.height is not None:
-            # Calculate target rows (height minus borders and footer)
-            target_rows = self.height
-            if self.styles.show_border:
-                target_rows -= 2
-            if self.footer_parts and any(self.footer_parts):
-                target_rows -= 1
-
-            # Add blank rows to reach target
-            current_rows = choices_table.row_count
-            blank_rows_needed = max(0, target_rows - current_rows)
-            for _ in range(blank_rows_needed):
-                choices_table.add_row(Text(""))
-
-        # Wrap with header/footer based on location
-        if is_header_inside and is_header_side:
-            # Inside side header: wrap choices table with header and footer
-            outer = Table.grid(expand=expand_table)
-            outer.add_column()
-
-            # Header and choices side-by-side
-            inner = Table.grid(expand=expand_table)
-            if is_header_left:
-                inner.add_column(no_wrap=True)
-                inner.add_column(width=table_width, no_wrap=True)
-                inner.add_row(self.header_text, choices_table)
-            else:
-                inner.add_column(width=table_width, no_wrap=True)
-                inner.add_column(no_wrap=True)
-                inner.add_row(choices_table, self.header_text)
-
-            outer.add_row(inner)
-            self._render_footer(outer, display_choices)
-            table = outer
-        else:
-            self._render_footer(choices_table, display_choices)
-            table = choices_table
-
-        # Apply outside header wrapper if needed
-        if self.header_text and not is_header_inside:
-            if is_header_side:
-                return self._wrap_outside_side_header(
-                    table, is_header_left, expand_table, table_width
-                )
-            else:  # outside top header
-                container = Table.grid(expand=expand_table)
-                container.add_column(
-                    width=table_width if table_width else None, no_wrap=True
-                )
-                container.add_row(self.header_text)
-                container.add_row(
-                    self._wrap_in_panel(table, expand_table, table_width)
-                    if self.styles.show_border
-                    else table
-                )
-                return container
-
-        # Return bordered or borderless table
-        renderable = (
-            self._wrap_in_panel(table, expand_table, table_width)
-            if self.styles.show_border
-            else table
+        return self._frame_render(
+            choices_table,
+            layout=layout,
+            title=self.title_text,
+            header=self.header_text,
+            footer=self._get_footer_renderable(display_choices),
+            height=self.height,
+            body_style=self.styles.body_style,
+            header_style=self.styles.header_style,
+            border_style=self.styles.border_style,
+            error_style=self.styles.error_style,
+            error_mode=self.styles.error_mode,
+            show_border=self.styles.show_border,
+            width=self.width,
         )
-
-        # Check for error message (used by MultiChooser and potentially other subclasses)
-        error_message = getattr(self, "_error_message", None)
-        if error_message:
-            # Calculate height: base table height + 2 if bordered (for panel borders)
-            height = table.row_count if hasattr(table, "row_count") else 0
-            if self.styles.show_border:
-                height += 2
-
-            # Render overlay panel with error message
-            width = renderable.width if hasattr(renderable, "width") else None
-            message_text = Text.from_markup(error_message)
-            aligned_text = Align(message_text, align="center", vertical="middle")
-
-            # Try to get error title from messages, fallback to generic
-            error_title = getattr(self.messages, "multi_validation_error", "Error")
-
-            return Panel(
-                aligned_text,
-                title=error_title,
-                style=self.styles.error_style,
-                width=width,
-                height=height,
-            )
-
-        return renderable
-
-    ################################################################@##########
-    # UTILITY: _wrap_outside_side_header
-    ################################################################@##########
-    def _wrap_outside_side_header(
-        self, table: Table, is_left: bool, expand: bool, width: int | None
-    ) -> Table:
-        """Wrap table with outside left/right header."""
-        wrapped_table = (
-            self._wrap_in_panel(table, False, None)
-            if self.styles.show_border
-            else table
-        )
-
-        # Fixed width case
-        if self.width is not None and self.width > 0:
-            outer = Table.grid(expand=False)
-            outer.add_column(width=self.width)
-            inner = Table.grid(expand=False, padding=(0, 1))
-
-            if is_left:
-                inner.add_column(justify="left", ratio=1)
-                inner.add_column()
-                inner.add_row(self.header_text, wrapped_table)
-            else:
-                inner.add_column()
-                inner.add_column(justify="left", ratio=1)
-                inner.add_row(wrapped_table, self.header_text)
-
-            outer.add_row(inner)
-            return outer
-
-        # Auto-size case
-        container = Table.grid(expand=expand, padding=(0, 1))
-        container.show_lines = True
-
-        if is_left:
-            container.add_column(justify="left")
-            container.add_column()
-            container.add_row(
-                self.header_text,
-                self._wrap_in_panel(table, expand, None)
-                if self.styles.show_border
-                else table,
-            )
-        else:
-            container.add_column()
-            container.add_column(justify="left")
-            container.add_row(
-                self._wrap_in_panel(table, expand, None)
-                if self.styles.show_border
-                else table,
-                self.header_text,
-            )
-
-        return container
-
-    ################################################################@##########
-    # UTILITY: _wrap_in_panel
-    ################################################################@##########
-    def _wrap_in_panel(
-        self, table: Table, expand_table: bool, table_width: int | None
-    ) -> Panel:
-        """Wrap the table in a Panel with appropriate settings.
-
-        Args:
-            table: The table to wrap
-            expand_table: Whether the panel should expand
-            table_width: The width to apply to the panel (None means auto-size, not self.width)
-        """
-        panel_kwargs: dict[str, Any] = {
-            "title": self.title_text,
-            "style": self.styles.body_style,
-            "border_style": self.styles.border_style,
-        }
-
-        # Use table_width parameter instead of self.width for panel sizing
-        # This allows outside headers to control sizing independently
-        panel_kwargs["expand"] = False
-        if expand_table:
-            panel_kwargs["expand"] = True
-        elif table_width:
-            panel_kwargs["width"] = table_width + 4
-
-        return Panel(table, **panel_kwargs)
 
     ################################################################@##########
     # UTILITY: _visible_count
@@ -684,8 +534,8 @@ class Chooser(BaseControl):
             auto_refresh=False,
         ) as live:
             while True:
-                # Check if we should exit early via custom logic
-                if self.should_exit and self.should_exit(self):
+                # Check if we should exit early via shared base logic
+                if self._should_exit_now():
                     return False
 
                 key = reader.read_key()
@@ -695,21 +545,24 @@ class Chooser(BaseControl):
                     continue
 
                 # If an error overlay is active, clear it on any key press and re-render
-                if getattr(self, "_error_message", None):
+                if self._error_message:
                     self._error_message = None
                     live.update(self._render())
                     live.refresh()
                     continue
 
-                # Allow custom on_key handler to intercept or modify the key
-                if self.on_key:
-                    intercepted = self.on_key(key, self)
-                    if intercepted is None:
-                        # Handler requested to skip default processing
-                        live.update(self._render())
-                        live.refresh()
-                        continue
-                    key = intercepted
+                # Shared on_key interception pipeline
+                intercepted = self._intercept_key(key)
+                if intercepted is None:
+                    live.update(self._render())
+                    live.refresh()
+                    continue
+                key = intercepted
+
+                # Shared transient-aware cancel handling
+                common_action = self._handle_common_key(key)
+                if common_action == "cancel":
+                    return False
 
                 display_choices = self._get_display_choices()
                 update_choice = True
@@ -735,9 +588,7 @@ class Chooser(BaseControl):
 
                 elif key in self.keybindings.get("page_up", []):
                     step = max(1, self._visible_count(display_choices) - 1)
-                    self._highlighted_index = max(
-                        0, self._highlighted_index - step
-                    )
+                    self._highlighted_index = max(0, self._highlighted_index - step)
 
                 elif key in self.keybindings.get("page_down", []):
                     if display_choices:
@@ -750,13 +601,13 @@ class Chooser(BaseControl):
                 elif key in self.keybindings.get("confirm", []):
                     return True
 
-                elif key in self.keybindings.get("cancel", []):
-                    return False
-
                 else:
-                    if self._handle_other_key(key):
+                    if self._handle_filter_key(key):
+                        update_choice = False
+                    elif self._handle_other_key(key):
                         return True
-                    update_choice = False
+                    else:
+                        update_choice = False
 
                 if display_choices and update_choice:
                     self.highlighted_choice = display_choices[self._highlighted_index]

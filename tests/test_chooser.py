@@ -156,7 +156,7 @@ def test_should_exit_hook_forces_early_exit():
 
 def test_chooser_uses_default_styles():
     """Test that Chooser applies default styles."""
-    from get_rich.styles import _merge_styles
+    from get_rich.chooser_styles import _merge_styles
 
     chooser = Chooser(choices=["a", "b", "c"], console=fake_console())
     defaults = _merge_styles()
@@ -169,6 +169,9 @@ def test_chooser_uses_default_styles():
     assert chooser.styles.border_style == defaults.border_style
     assert chooser.styles.body_style == defaults.body_style
     assert chooser.styles.show_border == defaults.show_border
+    assert chooser.styles.error_mode == defaults.error_mode
+
+
 
 
 def test_chooser_applies_custom_styles():
@@ -187,7 +190,7 @@ def test_chooser_applies_custom_styles():
     assert chooser.styles.body_style == "blue"
 
     # Default styles are still present for non-overridden keys
-    from get_rich.styles import _merge_styles
+    from get_rich.chooser_styles import _merge_styles
 
     defaults = _merge_styles()
     assert chooser.styles.header_style == defaults.header_style
@@ -203,7 +206,7 @@ def test_chooser_partial_style_override():
     assert chooser.styles.selection_caret == "★"
 
     # All other styles still have defaults
-    from get_rich.styles import _merge_styles
+    from get_rich.chooser_styles import _merge_styles
 
     defaults = _merge_styles()
     assert chooser.styles.selection_style == defaults.selection_style
@@ -218,7 +221,7 @@ def test_chooser_partial_style_override():
 
 def test_chooser_uses_default_messages():
     """Test that Chooser applies default messages."""
-    from get_rich.messages import _merge_messages
+    from get_rich.chooser_messages import _merge_messages
 
     chooser = Chooser(choices=["a", "b", "c"], console=fake_console())
     defaults = _merge_messages()
@@ -273,11 +276,11 @@ def test_chooser_partial_message_override():
     assert chooser.messages.confirm_instructions == "Press Enter to select"
 
     # All other messages still have defaults
-    from get_rich.messages import _merge_messages
+    from get_rich.chooser_messages import _merge_messages
 
     defaults = _merge_messages()
     assert chooser.messages.filter_label == defaults.filter_label
-    assert chooser.messages.items_count == defaults.items_count
+    assert chooser.messages.nav_instructions == defaults.nav_instructions
 
 
 # ============================================================================
@@ -536,7 +539,7 @@ def test_outside_top_header():
     chooser = Chooser(
         choices=["a", "b", "c"],
         header_text="Header Text",
-        header_location="outside_top",
+        styles={"header_location": "outside_top"},
         console=fake_console(),
     )
 
@@ -551,7 +554,7 @@ def test_outside_left_header():
     chooser = Chooser(
         choices=["a", "b", "c"],
         header_text="Left",
-        header_location="outside_left",
+        styles={"header_location": "outside_left"},
         console=fake_console(),
     )
 
@@ -566,7 +569,7 @@ def test_outside_right_header():
     chooser = Chooser(
         choices=["a", "b", "c"],
         header_text="Right",
-        header_location="outside_right",
+        styles={"header_location": "outside_right"},
         console=fake_console(),
     )
 
@@ -581,7 +584,7 @@ def test_inside_left_header():
     chooser = Chooser(
         choices=["a", "b", "c"],
         header_text="Inside Left",
-        header_location="inside_left",
+        styles={"header_location": "inside_left"},
         console=fake_console(),
     )
 
@@ -596,7 +599,7 @@ def test_inside_right_header():
     chooser = Chooser(
         choices=["a", "b", "c"],
         header_text="Inside Right",
-        header_location="inside_right",
+        styles={"header_location": "inside_right"},
         console=fake_console(),
     )
 

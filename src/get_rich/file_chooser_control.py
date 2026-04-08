@@ -8,10 +8,10 @@ import sys
 from rich.console import Console
 from rich.text import Text
 
-from . import Chooser
+from .chooser_control import Chooser
 from .key_reader import KeyReader
-from .styles import ChooserStyles
-from .messages import ChooserMessages
+from .chooser_styles import ChooserStyles
+from .chooser_messages import ChooserMessages
 
 IS_WINDOWS = sys.platform == "win32"
 
@@ -65,7 +65,6 @@ class FileChooser(Chooser):
         auto_filter: bool = True,
         title_text: str = "",
         header_text: str = "",
-        header_location: str = "inside_top",
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
@@ -77,7 +76,6 @@ class FileChooser(Chooser):
         messages: ChooserMessages | None = None,
         console: Console | None = None,
         transient: bool = True,
-        reader: KeyReader | None = None,
         before_run: Callable[["FileChooser"], None] | None = None,
         after_run: Callable[["FileChooser"], None] | None = None,
         on_change: Callable[["FileChooser"], None] | None = None,
@@ -124,7 +122,6 @@ class FileChooser(Chooser):
             choices=[],
             title_text=title_text,
             header_text=header_text,
-            header_location=header_location,
             height=height,
             max_height=max_height,
             width=width,
@@ -137,7 +134,6 @@ class FileChooser(Chooser):
             enable_filtering=True,
             console=console,
             transient=transient,
-            reader=reader,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -213,18 +209,18 @@ class FileChooser(Chooser):
                         )
                 text_choices = drive_choices + text_choices
 
-        all = dirs
+        all_choices = dirs
         selected_index = 0  # default for choose_dirs mode
         if not self.choose_dirs:
-            all = files + dirs
+            all_choices = files + dirs
             if not self.files_at_top:
-                all.sort(key=str.casefold)
-            if all:
+                all_choices.sort(key=str.casefold)
+            if all_choices:
                 selected_index = len(text_choices)  # first non-special entry
-                if highlighted_file in all:
-                    selected_index += all.index(highlighted_file)
+                if highlighted_file in all_choices:
+                    selected_index += all_choices.index(highlighted_file)
 
-        text_choices.extend([Text.from_markup(name) for name in all])
+        text_choices.extend([Text.from_markup(name) for name in all_choices])
 
         # Update choices and selected index
         self.all_choices = [
@@ -250,7 +246,6 @@ class FileChooser(Chooser):
 
         # Call parent to apply text filtering and build filtered_choices
         super()._prepare_choices()
-        
 
     def _on_confirm(self, chooser: "FileChooser") -> bool:
         selected_value = str(chooser.highlighted_choice)

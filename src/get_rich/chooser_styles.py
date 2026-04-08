@@ -1,37 +1,24 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from typing import Any, TypedDict, cast
 
+from .base_styles import BaseStyles, _BaseStyles
+from .text_styles import TextEditingStyles, _TextEditingStyles
 
-class ChooserStyles(TypedDict, total=False):
+
+class ChooserStyles(BaseStyles, total=False):
     """Style configuration that users can provide to override defaults.
 
     All fields are optional - users only specify what they want to customize.
     """
 
     # Text styling
-    body_style: str
-    """Style for regular choice items."""
-
     selection_style: str
     """Style for the selected choice item."""
 
     selection_caret: str
     """The character(s) displayed before the selected choice."""
-
-    header_style: str
-    """Style for the header text."""
-
-    footer_style: str
-    """Style for the footer/instructions text."""
-
-    border_style: str
-    """Style for the panel border."""
-
-    # Panel options
-    show_border: bool
-    """Whether to display the panel border."""
 
     # Table options
     option_padding: tuple[int, int] | tuple[int, int, int, int]
@@ -46,11 +33,8 @@ class ChooserStyles(TypedDict, total=False):
     scroll_indicator_down: str
     """Character(s) for the scroll down indicator."""
 
-    filter_style: str
-    """Style for the filter input line (FilterChooser only)."""
-
-    filter_cursor: str
-    """Cursor/indicator for filter input (FilterChooser only)."""
+    filter_input: TextEditingStyles
+    """Shared text-editing styles for the filter input line."""
 
     shortcut_prefix_style: str
     """Style for shortcut number prefixes (ShortcutChooser in auto mode only)."""
@@ -58,22 +42,15 @@ class ChooserStyles(TypedDict, total=False):
     full_path_style: str
     """Style for displaying full file paths in choices when applicable (FileChooser only)."""
 
-    error_style: str
-    """Style for validation error overlay messages."""
-
-
 @dataclass
-class _ChooserStyles:
-    body_style: str = ""
+class _ChooserStyles(_BaseStyles):
+    error_mode: str = "overlay"
     selection_style: str = "bold white on grey30"
     selection_caret: str = "▶"
-    header_style: str = "bold"
-    footer_style: str = "grey70"
-    border_style: str = "grey70"
-    show_border: bool = True
     option_padding: tuple[int, int] | tuple[int, int, int, int] = (0, 0)
-    filter_style: str = "cyan"
-    filter_cursor: str = "[blink2 bright_white bold underline]_[/]"
+    filter_input: _TextEditingStyles = field(
+        default_factory=lambda: _TextEditingStyles(input_style="cyan")
+    )
     scroll_indicator_style: str = "grey50"
     scroll_indicator_up: str = "··· ▲ ···"
     scroll_indicator_down: str = "··· ▼ ···"
@@ -81,7 +58,6 @@ class _ChooserStyles:
     full_path_style: str = "grey70"
     checkbox_checked: str = "☒"
     checkbox_unchecked: str = "☐"
-    error_style: str = "bright_white on dark_red"
 
 
 def _merge_styles(
@@ -94,7 +70,15 @@ def _merge_styles(
         # Only update with keys that are in defaults
         for key in defaults_dict:
             if key in user_dict:
-                defaults_dict[key] = user_dict[key]
+                if key == "filter_input" and isinstance(user_dict[key], dict):
+                    merged_filter_input = dict(defaults_dict[key])
+                    merged_filter_input.update(user_dict[key])
+                    defaults_dict[key] = merged_filter_input
+                else:
+                    defaults_dict[key] = user_dict[key]
+        defaults_dict["filter_input"] = _TextEditingStyles(
+            **defaults_dict["filter_input"]
+        )
         return _ChooserStyles(**defaults_dict)
     return _ChooserStyles()
 
@@ -106,8 +90,7 @@ OCEAN_BLUE: ChooserStyles = {
     "header_style": "bold bright_cyan",
     "footer_style": "bright_blue",
     "border_style": "blue",
-    "filter_style": "bright_cyan",
-    "filter_cursor": "[blink2 bright_white bold underline]_[/]",
+    "filter_input": {"input_style": "bright_cyan"},
 }
 
 FOREST_GREEN: ChooserStyles = {
@@ -116,8 +99,7 @@ FOREST_GREEN: ChooserStyles = {
     "header_style": "bold bright_green",
     "footer_style": "bright_green",
     "border_style": "green",
-    "filter_style": "bright_green",
-    "filter_cursor": "[blink2 bright_white bold underline]_[/]",
+    "filter_input": {"input_style": "bright_green"},
 }
 
 SUNSET_ORANGE: ChooserStyles = {
@@ -127,8 +109,7 @@ SUNSET_ORANGE: ChooserStyles = {
     "header_style": "bold bright_yellow",
     "footer_style": "bright_yellow",
     "border_style": "bright_yellow",
-    "filter_style": "bright_yellow",
-    "filter_cursor": "[blink2 black bold underline]_[/]",
+    "filter_input": {"input_style": "bright_yellow"},
 }
 
 PURPLE_HAZE: ChooserStyles = {
@@ -137,8 +118,7 @@ PURPLE_HAZE: ChooserStyles = {
     "header_style": "bold plum3",
     "footer_style": "plum3",
     "border_style": "plum3",
-    "filter_style": "plum3",
-    "filter_cursor": "[blink2 bright_white bold underline]_[/]",
+    "filter_input": {"input_style": "plum3"},
 }
 
 CYBERPUNK: ChooserStyles = {
@@ -147,8 +127,10 @@ CYBERPUNK: ChooserStyles = {
     "header_style": "bold bright_magenta",
     "footer_style": "bright_cyan",
     "border_style": "bright_magenta",
-    "filter_style": "bold bright_magenta",
-    "filter_cursor": "[blink2 bright_yellow bold underline]▌[/]",
+    "filter_input": {
+        "input_style": "bold bright_magenta",
+        "caret_style": "blink bright_yellow",
+    },
 }
 
 MATRIX: ChooserStyles = {
@@ -158,8 +140,10 @@ MATRIX: ChooserStyles = {
     "header_style": "bold bright_green",
     "footer_style": "green",
     "border_style": "bright_green",
-    "filter_style": "bold bright_green",
-    "filter_cursor": "[blink2 bright_green bold]▌[/]",
+    "filter_input": {
+        "input_style": "bold bright_green",
+        "caret_style": "blink bright_green",
+    },
 }
 
 BUBBLEGUM: ChooserStyles = {
@@ -169,8 +153,7 @@ BUBBLEGUM: ChooserStyles = {
     "header_style": "bold bright_white",
     "footer_style": "bright_white",
     "border_style": "bright_white",
-    "filter_style": "bold bright_white",
-    "filter_cursor": "[blink2 bright_magenta bold underline]_[/]",
+    "filter_input": {"input_style": "bold bright_white"},
 }
 
 TERMINAL_CLASSIC: ChooserStyles = {
@@ -180,8 +163,7 @@ TERMINAL_CLASSIC: ChooserStyles = {
     "header_style": "bold bright_white",
     "footer_style": "bright_green",
     "border_style": "bright_green",
-    "filter_style": "bright_green",
-    "filter_cursor": "[blink2 bright_white bold]_[/]",
+    "filter_input": {"input_style": "bright_green"},
 }
 
 MIDNIGHT_BLUE: ChooserStyles = {
@@ -190,8 +172,7 @@ MIDNIGHT_BLUE: ChooserStyles = {
     "header_style": "bold bright_white",
     "footer_style": "light_steel_blue1",
     "border_style": "light_steel_blue1",
-    "filter_style": "bold light_steel_blue",
-    "filter_cursor": "[blink2 bright_white bold underline]_[/]",
+    "filter_input": {"input_style": "bold light_steel_blue"},
 }
 
 CREAMSICLE: ChooserStyles = {
@@ -201,6 +182,5 @@ CREAMSICLE: ChooserStyles = {
     "header_style": "bold red",
     "footer_style": "yellow",
     "border_style": "red",
-    "filter_style": "bold red",
-    "filter_cursor": "[blink2 red bold underline]_[/]",
+    "filter_input": {"input_style": "bold red"},
 }

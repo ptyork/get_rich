@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Protocol, runtime_checkable
 import os
+import re
 import sys
 
 IS_WINDOWS = sys.platform == "win32"
@@ -9,6 +10,7 @@ IS_WINDOWS = sys.platform == "win32"
 if IS_WINDOWS:
     import msvcrt
 else:  # POSIX
+    import select
     import termios
     import tty
 
@@ -21,23 +23,74 @@ class KeyReader(Protocol):
 
     def __exit__(self, exc_type, exc, tb) -> bool: ...
 
-    def read_key(self) -> str: ...
+    def read_key(self) -> str:
+        """Return the next key event as a normalized token or printable text.
+
+        In addition to returning a case-sensitive stream of printable keyboard
+        characters, implementations normalize the following non-printable keys
+        and key combinations to canonical string tokens:
+
+        - ENTER
+        - TAB
+        - SHIFT_TAB
+        - ESC
+        - BACKSPACE
+        - SPACE
+        - UP_ARROW
+        - DOWN_ARROW
+        - LEFT_ARROW
+        - RIGHT_ARROW
+        - HOME
+        - END
+        - PAGE_UP
+        - PAGE_DOWN
+        - INSERT
+        - DELETE
+        - F1 to F12
+        - CTRL_A to CTRL_Z
+        - CTRL_UP_ARROW
+        - CTRL_DOWN_ARROW
+        - CTRL_LEFT_ARROW
+        - CTRL_RIGHT_ARROW
+        - CTRL_HOME
+        - CTRL_END
+        - CTRL_PAGE_UP
+        - CTRL_PAGE_DOWN
+        - CTRL_DELETE
+
+        Unsupported or unknown escape sequences are returned as an empty string.
+        """
+        ...
 
 
 class _WindowsKeyReader:
     """Windows console keyboard reader using msvcrt."""
 
+    # Extended scan code table — second byte after \x00 or \xe0 prefix.
     KEY_MAP = {
+        "\x0f": "SHIFT_TAB",
+        # Arrows
         "H": "UP_ARROW",
         "P": "DOWN_ARROW",
         "M": "RIGHT_ARROW",
         "K": "LEFT_ARROW",
+        # Navigation
         "G": "HOME",
         "O": "END",
         "I": "PAGE_UP",
         "Q": "PAGE_DOWN",
-        "S": "DELETE",
         "R": "INSERT",
+        "S": "DELETE",
+        # Ctrl+navigation (best-effort — distinct scan codes on Windows)
+        "\x8d": "CTRL_UP_ARROW",
+        "\x91": "CTRL_DOWN_ARROW",
+        "\x74": "CTRL_RIGHT_ARROW",
+        "\x73": "CTRL_LEFT_ARROW",
+        "\x77": "CTRL_HOME",
+        "\x75": "CTRL_END",
+        "\x84": "CTRL_PAGE_UP",
+        "\x76": "CTRL_PAGE_DOWN",
+        "\x93": "CTRL_DELETE",
     }
 
     def __enter__(self) -> "_WindowsKeyReader":
@@ -48,19 +101,26 @@ class _WindowsKeyReader:
 
     def read_key(self) -> str:
         ch = msvcrt.getwch()
-        if ch in ("\r", "\n"):
+        if ch == "\r":
             return "ENTER"
+        if ch == "\n":
+            # Ctrl+J (\x0a). Windows Terminal also sends this for Ctrl+Enter.
+            return "CTRL_J"
         if ch == "\x1b":
             return "ESC"
         if ch in ("\x08", "\x7f"):
             return "BACKSPACE"
-        if ch == "\x03":
-            return "CTRL_C"
+        if ch == "\t":
+            return "TAB"
         if ch == " ":
             return "SPACE"
         if ch in ("\x00", "\xe0"):
             code = msvcrt.getwch()
             return self.KEY_MAP.get(code, "")
+        if len(ch) == 1:
+            code = ord(ch)
+            if 1 <= code <= 26:
+                return f"CTRL_{chr(code + 64)}"
         return ch
 
 
@@ -98,6 +158,31 @@ class _PosixKeyReader:
         b"OS": "F4",
         b"OH": "HOME",
         b"OF": "END",
+        b"[Z": "SHIFT_TAB",
+        # rxvt-style Ctrl+Arrow (best-effort)
+        b"Oa": "CTRL_UP_ARROW",
+        b"Ob": "CTRL_DOWN_ARROW",
+        b"Oc": "CTRL_RIGHT_ARROW",
+        b"Od": "CTRL_LEFT_ARROW",
+    }
+
+    # xterm \x1b[<code>;5~ Ctrl+navigation sequences (best-effort).
+    _CSI_TILDE_CTRL_MAP = {
+        "1": "CTRL_HOME",
+        "3": "CTRL_DELETE",
+        "4": "CTRL_END",
+        "5": "CTRL_PAGE_UP",
+        "6": "CTRL_PAGE_DOWN",
+    }
+
+    # CSI letter finals used in xterm \x1b[1;5<final> Ctrl+Arrow sequences.
+    _CSI_FINAL_MAP = {
+        "A": "UP_ARROW",
+        "B": "DOWN_ARROW",
+        "C": "RIGHT_ARROW",
+        "D": "LEFT_ARROW",
+        "H": "HOME",
+        "F": "END",
     }
 
     def __init__(self, esc_timeout: float = 0.01):
@@ -108,6 +193,10 @@ class _PosixKeyReader:
     def __enter__(self) -> "_PosixKeyReader":
         self._old_settings = termios.tcgetattr(self.fd)
         tty.setcbreak(self.fd)
+        # Disable CR/LF translation so \r (Enter) and \n (Ctrl+J) stay distinct.
+        attrs = termios.tcgetattr(self.fd)
+        attrs[0] &= ~(termios.ICRNL | termios.INLCR)
+        termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
@@ -115,9 +204,49 @@ class _PosixKeyReader:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
         return False
 
-    def read_key(self) -> str:
-        import select
+    def _decode_control_char_key(self, key: str) -> str | None:
+        """Map raw control characters to named key tokens."""
+        if key in ("\x7f", "\x08"):
+            return "BACKSPACE"
+        if key == "\r":
+            return "ENTER"
+        if key == "\n":
+            # Ctrl+J (\x0a). Windows Terminal also sends this for Ctrl+Enter.
+            return "CTRL_J"
+        if key == "\t":
+            return "TAB"
+        if key == " ":
+            return "SPACE"
+        if len(key) == 1:
+            code = ord(key)
+            if 1 <= code <= 26:
+                return f"CTRL_{chr(code + 64)}"
+        return None
 
+    def _parse_ctrl_escape_sequence(self, seq_bytes: bytes) -> str:
+        """Parse CSI escape sequences, emitting tokens only for Ctrl combos."""
+        text = seq_bytes.decode("ascii", errors="ignore")
+        csi_match = re.match(r"^\[(?P<params>[0-9;]*)(?P<final>[A-Za-z~])$", text)
+        if not csi_match:
+            return ""
+
+        params_text = csi_match.group("params")
+        final = csi_match.group("final")
+        params = [part for part in params_text.split(";") if part]
+        mod_param = params[1] if len(params) >= 2 else None
+
+        if final == "~" and params:
+            if mod_param == "5":
+                return self._CSI_TILDE_CTRL_MAP.get(params[0], "")
+            return ""
+
+        # CSI letter finals (e.g. \x1b[1;5A = Ctrl+Up): only when Ctrl (;5).
+        base = self._CSI_FINAL_MAP.get(final)
+        if not base or mod_param != "5":
+            return ""
+        return f"CTRL_{base}"
+
+    def read_key(self) -> str:
         ch = os.read(self.fd, 1)
         if not ch:
             return ""
@@ -135,20 +264,15 @@ class _PosixKeyReader:
                 mapped = self._ESC_MAP.get(seq_bytes)
                 if mapped:
                     return mapped
-                # Unknown escape sequence - ignore it rather than treating as ESC
+                ctrl = self._parse_ctrl_escape_sequence(seq_bytes)
+                if ctrl:
+                    return ctrl
                 return ""
             return "ESC"
 
-        if key == "\x7f":
-            return "BACKSPACE"
-        if key == "\x08":
-            return "DELETE"
-        if key in ("\r", "\n"):
-            return "ENTER"
-        if key == "\x03":
-            return "CTRL_C"
-        if key == " ":
-            return "SPACE"
+        control_key = self._decode_control_char_key(key)
+        if control_key is not None:
+            return control_key
         return key
 
 

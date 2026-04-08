@@ -397,7 +397,7 @@ def test_multi_chooser_on_confirm_hook():
 
 def test_multi_chooser_uses_default_styles():
     """Test that MultiChooser applies default styles including checkboxes."""
-    from get_rich.styles import _merge_styles
+    from get_rich.chooser_styles import _merge_styles
 
     chooser = MultiChooser(choices=["a", "b"], console=fake_console())
     defaults = _merge_styles()

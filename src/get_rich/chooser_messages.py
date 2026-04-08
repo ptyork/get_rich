@@ -21,23 +21,8 @@ class ChooserMessages(TypedDict, total=False):
     footer_separator: str
     """Separator between footer parts."""
 
-    # FilterChooser specific
     filter_label: str
     """Label text displayed before filter input."""
-
-    # FilterChooser count display
-    items_count: str
-    """Format string for multiple items: use {count} as placeholder."""
-
-    filtered_from: str
-    """Text connecting filtered count to total count."""
-
-    # ShortcutChooser specific
-    shortcut_select_range: str
-    """Label for selecting by shortcut range: use {start} and {end} as placeholders."""
-
-    shortcut_select_key: str
-    """Label for selecting by shortcut key."""
 
     # MultiChooser validation messages
     min_selected_error: str
@@ -56,10 +41,6 @@ class _ChooserMessages:
     confirm_instructions: str = "Enter Confirm"
     footer_separator: str = " • "
     filter_label: str = "Filter: "
-    items_count: str = "{count} items"
-    filtered_from: str = "filtered from"
-    shortcut_select_range: str = "Press {start}-{end} to Select"
-    shortcut_select_key: str = "Press Highlighted Key to Select"
     min_selected_error: str = "Please select at least {min} items"
     max_selected_error: str = "Please select at most {max} items"
     range_selected_error: str = "Please select between {min} and {max} items"

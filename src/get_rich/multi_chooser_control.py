@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Iterable, Any, Sequence, Callable
 from rich.text import Text
 
-from .chooser import Chooser
+from .chooser_control import Chooser
 from .key_reader import KeyReader
 
 
@@ -20,7 +20,6 @@ class MultiChooser(Chooser):
         max_selected: int | None = None,
         title_text: str = "",
         header_text: str = "",
-        header_location: str = "inside_top",
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
@@ -32,21 +31,18 @@ class MultiChooser(Chooser):
         console: Any = None,
         transient: bool = True,
         keybindings: dict[str, Sequence[str]] | None = None,
-        reader: KeyReader | None = None,
         before_run: Callable[[], None] | None = None,
-        after_run: Callable[[tuple[list[str], list[int]] | tuple[None, None]], None]
-        | None = None,
-        on_change: Callable[[], None] | None = None,
-        on_key: Callable[[str], str | None] | None = None,
+        after_run: Callable[["MultiChooser"], None] | None = None,
+        on_change: Callable[["MultiChooser"], None] | None = None,
+        on_key: Callable[[str, "MultiChooser"], str | None] | None = None,
         on_confirm: Callable[[list[str], list[int]], bool] | None = None,
-        should_exit: Callable[[], bool] | None = None,
+        should_exit: Callable[["MultiChooser"], bool] | None = None,
     ) -> None:
         """Initialize a MultiChooser."""
         super().__init__(
             choices=choices,
             title_text=title_text,
             header_text=header_text,
-            header_location=header_location,
             height=height,
             max_height=max_height,
             width=width,
@@ -56,7 +52,6 @@ class MultiChooser(Chooser):
             console=console,
             transient=transient,
             keybindings=keybindings,
-            reader=reader,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -81,8 +76,8 @@ class MultiChooser(Chooser):
         return sum(1 for choice in self.all_choices if choice.is_selected)
 
     def _handle_other_key(self, key: str) -> str | None:
-        """Handle space to toggle selection of current item."""
-        if key == "SPACE":
+        """Handle select key to toggle selection of current item."""
+        if key in self.keybindings.get("select", []):
             choice = self.highlighted_choice
             choice.is_selected = not choice.is_selected
             if self.on_change:
@@ -165,7 +160,7 @@ class MultiChooser(Chooser):
                 indices = []
                 for choice in self.all_choices:
                     if choice.is_selected:
-                        values.append(choice.value)
+                        values.append(str(choice.value))
                         indices.append(choice.index)
 
                 # Set result

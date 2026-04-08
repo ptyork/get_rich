@@ -6,10 +6,9 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
-from . import Chooser
-from .key_reader import KeyReader
-from .styles import ChooserStyles
-from .messages import ChooserMessages
+from .chooser_control import Chooser
+from .chooser_styles import ChooserStyles
+from .chooser_messages import ChooserMessages
 
 
 class ShortcutChooser(Chooser):
@@ -21,7 +20,6 @@ class ShortcutChooser(Chooser):
         choices: Iterable[str],
         title_text: str = "",
         header_text: str = "",
-        header_location: str = "inside_top",
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
@@ -37,12 +35,11 @@ class ShortcutChooser(Chooser):
         strict_mode: bool = False,
         console: Console | None = None,
         transient: bool = True,
-        reader: KeyReader | None = None,
-        before_run: Callable[[], None] | None = None,
-        after_run: Callable[[tuple[str, int] | None], None] | None = None,
-        on_change: Callable[[], None] | None = None,
-        on_key: Callable[[str], str | None] | None = None,
-        should_exit: Callable[[], bool] | None = None,
+        before_run: Callable[["ShortcutChooser"], None] | None = None,
+        after_run: Callable[["ShortcutChooser"], None] | None = None,
+        on_change: Callable[["ShortcutChooser"], None] | None = None,
+        on_key: Callable[[str, "ShortcutChooser"], str | None] | None = None,
+        should_exit: Callable[["ShortcutChooser"], bool] | None = None,
     ) -> None:
         """
         Initialize a ShortcutChooser.
@@ -72,7 +69,6 @@ class ShortcutChooser(Chooser):
             choices=choices,
             title_text=title_text,
             header_text=header_text,
-            header_location=header_location,
             height=height,
             max_height=max_height,
             width=width,
@@ -84,7 +80,6 @@ class ShortcutChooser(Chooser):
             messages=messages,
             console=console,
             transient=transient,
-            reader=reader,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -122,18 +117,13 @@ class ShortcutChooser(Chooser):
         self, table: Table, display_choices: list[Chooser.Choice]
     ) -> None:
         """Render selection and navigation instructions."""
-        sel_text = ""
-        if self.auto_mode:
-            sel_text = self.messages.shortcut_select_range.format(
-                start=1, end=len(self.shortcut_keys)
-            )
-            sel_text += self.messages.footer_separator
-        elif self.show_shortcuts:
-            sel_text = (
-                self.messages.shortcut_select_key + self.messages.footer_separator
-            )
-        footer = f"{sel_text}{self.messages.nav_instructions}"
-        table.add_row(footer, style="dim")
+        footer_parts = [self.messages.nav_instructions]
+        self._frame_render_footer_row(
+            table,
+            footer_parts=footer_parts,
+            footer_separator=self.messages.footer_separator,
+            footer_style=self.styles.footer_style,
+        )
 
     def _render_choice_row(self, choice: Chooser.Choice) -> tuple[Text, str]:
         """Render choice with shortcut prefix if present."""
