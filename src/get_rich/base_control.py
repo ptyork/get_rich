@@ -1,15 +1,18 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Sequence
+from typing import Any, Callable, Sequence
 
 from docstring_inheritance import GoogleDocstringInheritanceInitMeta
 from rich.align import Align
 from rich.console import Console, RenderableType
+from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from .base_messages import BaseMessages, _BaseMessages, _merge_base_messages
+from .base_styles import _BaseStyles
 from .key_reader import KeyReader, get_key_reader
 
 
@@ -22,6 +25,12 @@ class _FrameLayout:
     is_header_side: bool
     is_header_left: bool
     is_header_top: bool
+
+
+@dataclass(frozen=True)
+class _BodyRenderSpace:
+    width: int
+    height: int
 
 
 class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
@@ -54,12 +63,24 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {}
 
+    ################################################################@##########
+    # INIT: __init__
+    ################################################################@##########
     def __init__(
         self,
         *,
         console: Console | None = None,
+        title_text: Text | None = None,
+        header_text: str | Text | None = None,
+        footer_text: str | Text | None = None,
+        height: int | None = None,
+        max_height: int | None = None,
+        width: int | None = None,
         transient: bool = True,
         keybindings: dict[str, Sequence[str]] | None = None,
+        styles: _BaseStyles | None = None,
+        messages: BaseMessages | dict[str, Any] | None = None,
+        minimum_body_height: int = 1,
         before_run: Callable[["BaseControl"], None] | None = None,
         after_run: Callable[["BaseControl"], None] | None = None,
         on_change: Callable[["BaseControl"], None] | None = None,
@@ -72,12 +93,31 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         Args:
             console (Console | None):
                 Optional Rich Console to use.
+            title_text (Text | None):
+                Optional frame title.
+            header_text (str | Text | None):
+                Optional frame header content.
+            footer_text (str | Text | None):
+                Optional frame footer content.
+            height (int | None):
+                Absolute control height including frame chrome. If set,
+                body rows are padded to satisfy this height.
+            max_height (int | None):
+                Maximum height constraint used when height is not set.
+            width (int | None):
+                Control width. None = auto width, 0 = expand, >0 = fixed columns.
             transient (bool):
                 Whether to clear the control from the console after exit.
             keybindings (dict[str, Sequence[str]] | None):
                 Optional key binding overrides, merged with the control's
                 defaults — unspecified actions keep their default keys.
                 See the specific control class for available action names.
+            styles (_BaseStyles | None):
+                Optional styles overrides. See _BaseStyles for defaults.
+            messages (BaseMessages | dict[str, Any] | None):
+                Optional shared message overrides. See _BaseMessages for defaults.
+            minimum_body_height (int):
+                Minimum body row budget used by controls that page/scroll.
             before_run (Callable[[BaseControl], None] | None):
                 Optional callback before running the control.
             after_run (Callable[[BaseControl], None] | None):
@@ -95,6 +135,18 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         self.console = console or Console()
         self.transient = transient
         self.keybindings = self._merge_keybindings(keybindings)
+        self.is_active = True
+
+        # Shared frame properties
+        self.title_text = title_text
+        self.header_text = header_text
+        self.footer_text = footer_text
+        self.height = height
+        self.max_height = max_height
+        self.width = width
+        self.frame_styles = styles or _BaseStyles()
+        self.base_messages: _BaseMessages = _merge_base_messages(messages)
+        self.minimum_body_height = max(1, minimum_body_height)
 
         # Lifecycle callbacks
         self.before_run = before_run
@@ -108,6 +160,9 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         self.result = None
         self._error_message: str | None = None
 
+    ################################################################@##########
+    # INTERNAL: _merge_keybindings
+    ################################################################@##########
     def _merge_keybindings(
         self, overrides: dict[str, Sequence[str]] | None
     ) -> dict[str, list[str]]:
@@ -119,19 +174,31 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
                 merged[action] = list(keys)
         return merged
 
+    ################################################################@##########
+    # INTERNAL: _get_reader
+    ################################################################@##########
     def _get_reader(self) -> KeyReader:
         return get_key_reader()
 
+    ################################################################@##########
+    # INTERNAL: _should_exit_now
+    ################################################################@##########
     def _should_exit_now(self) -> bool:
         """Check shared early-exit callback hook."""
         return bool(self.should_exit and self.should_exit(self))
 
+    ################################################################@##########
+    # INTERNAL: _intercept_key
+    ################################################################@##########
     def _intercept_key(self, key: str) -> str | None:
         """Run shared on_key interception pipeline."""
         if self.on_key:
             return self.on_key(key, self)
         return key
 
+    ################################################################@##########
+    # INTERNAL: _handle_common_key
+    ################################################################@##########
     def _handle_common_key(self, key: str) -> str | None:
         """Handle common key actions shared across controls.
 
@@ -143,69 +210,15 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
             return "cancel"
         return None
 
-    def _frame_render_footer_row(
-        self,
-        table: Table,
-        *,
-        footer_parts: list[str],
-        footer_separator: str,
-        footer_style: str,
-    ) -> None:
-        """Render a shared single-row footer when footer parts are provided."""
-        if footer_parts:
-            footer_text = Text(footer_separator.join(footer_parts))
-            footer_text.justify = "center"
-            table.add_row(footer_text, style=footer_style)
-
-    def _frame_build_footer_text(
-        self,
-        *,
-        footer_parts: list[str],
-        footer_separator: str,
-        footer_style: str,
-    ) -> Text | None:
-        """Build shared footer text when footer parts are provided."""
-        if not footer_parts:
-            return None
-        footer_text = Text(footer_separator.join(footer_parts), style=footer_style)
-        footer_text.justify = "center"
-        return footer_text
-
-    def _frame_add_blank_rows(self, table: Table, rows_to_add: int) -> None:
-        """Append blank rows to the table."""
-        for _ in range(max(0, rows_to_add)):
-            table.add_row(Text(""))
-
-    def _frame_wrap_panel(
-        self,
-        renderable,
-        *,
-        title,
-        body_style: str,
-        border_style: str,
-        expand: bool,
-        width: int | None = None,
-    ) -> Panel:
-        """Wrap a renderable in a common panel container."""
-        panel_kwargs = {
-            "title": title,
-            "style": body_style,
-            "border_style": border_style,
-            "expand": expand,
-        }
-        if width:
-            panel_kwargs["width"] = width
-        return Panel(renderable, **panel_kwargs)
-
-    def _frame_resolve_layout(
-        self,
-        *,
-        width: int | None,
-        show_border: bool,
-        title: Text | None,
-        header_location: str,
-    ) -> _FrameLayout:
+    ################################################################@##########
+    # INTERNAL: _frame_resolve_layout
+    ################################################################@##########
+    def _frame_resolve_layout(self) -> _FrameLayout:
         """Resolve shared frame layout details from width and header placement."""
+        width = self.width
+        show_border = self.frame_styles.show_border
+        title = self.title_text
+        header_location = self.frame_styles.header_location
         is_header_inside = header_location.startswith("inside_")
         is_header_side = "left" in header_location or "right" in header_location
         is_header_left = "left" in header_location
@@ -233,86 +246,69 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
             is_header_top=is_header_top,
         )
 
-    def _frame_add_standard_rows(
+    ################################################################@##########
+    # INTERNAL: _frame_resolve_body_space
+    ################################################################@##########
+    def _frame_resolve_body_space(
         self,
-        table: Table,
         *,
-        layout: _FrameLayout,
-        title: Text | None,
         header: Text | None,
-        header_style: str,
-        show_border: bool,
-    ) -> None:
-        """Render shared title/header rows that belong inside the body frame."""
-        if not show_border and title:
-            title_row = title.copy()
-            title_row.style = header_style
-            title_row.justify = "center"
-            table.add_row(title_row)
-
-        if header and layout.is_header_inside and layout.is_header_top:
-            header_row = header.copy()
-            if not header_row.style:
-                header_row.style = header_style
-            table.add_row(header_row)
-
-    def _frame_render_error_below(
-        self,
-        table: Table,
-        *,
-        error_message: str | None,
-        error_style: str,
-    ) -> None:
-        """Render shared inline error row when configured below the body."""
-        if error_message:
-            table.add_row(Text.from_markup(error_message, style=error_style))
-
-    def _frame_pad_body_rows(
-        self,
-        table: Table,
-        *,
-        height: int | None,
-        show_border: bool,
-        footer_rows: int,
-    ) -> None:
-        """Pad the body area to the configured height before footer rendering."""
-        if height is None:
-            return
-
-        target_rows = height
-        if show_border:
-            target_rows -= 2
-        target_rows -= footer_rows
-        blank_rows_needed = max(0, target_rows - table.row_count)
-        self._frame_add_blank_rows(table, blank_rows_needed)
-
-    def _frame_stack_content_and_footer(
-        self,
-        content: RenderableType,
-        *,
         footer: RenderableType | None,
-        expand: bool,
-    ) -> RenderableType:
-        """Stack shared footer below arbitrary content."""
-        if footer is None:
-            return content
+    ) -> tuple[_FrameLayout, _BodyRenderSpace]:
+        """Resolve frame layout and body render space for subclass body rendering."""
+        layout = self._frame_resolve_layout()
 
-        container = Table.grid(expand=expand)
-        container.add_column()
-        container.add_row(content)
-        container.add_row(footer)
-        return container
+        if layout.body_width is not None:
+            body_width = layout.body_width
+        else:
+            border_width = 4 if self.frame_styles.show_border else 0
+            body_width = max(1, self.console.width - border_width)
 
+        absolute_height: int | None
+        if self.height is not None:
+            absolute_height = self.height
+        elif self.max_height is not None:
+            absolute_height = self.max_height
+        else:
+            absolute_height = None
+
+        if absolute_height is None:
+            body_height = -1
+        else:
+            reserved_rows = 0
+            if self.frame_styles.show_border:
+                reserved_rows += 2
+            if footer is not None:
+                reserved_rows += 1
+            if self.frame_styles.error_mode == "below" and self._error_message:
+                reserved_rows += 1
+            if not self.frame_styles.show_border and self.title_text:
+                reserved_rows += 1
+            if (
+                header
+                and self.frame_styles.header_location.startswith("inside_")
+                and "top" in self.frame_styles.header_location
+            ):
+                reserved_rows += 1
+
+            body_height = max(1, absolute_height - reserved_rows)
+
+        return layout, _BodyRenderSpace(width=body_width, height=body_height)
+
+    ################################################################@##########
+    # INTERNAL: _frame_wrap_inside_side_header
+    ################################################################@##########
     def _frame_wrap_inside_side_header(
         self,
         content: RenderableType,
         *,
         header: Text,
-        is_left: bool,
-        expand: bool,
-        body_width: int | None,
+        layout: _FrameLayout,
     ) -> RenderableType:
         """Place a header beside the body content inside the frame."""
+        is_left = layout.is_header_left
+        expand = layout.expand
+        body_width = layout.body_width
         outer = Table.grid(expand=expand)
         outer.add_column()
 
@@ -330,31 +326,39 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         outer.add_row(inner)
         return outer
 
+    ################################################################@##########
+    # INTERNAL: _frame_wrap_outside_top_header
+    ################################################################@##########
     def _frame_wrap_outside_top_header(
         self,
         content: RenderableType,
         *,
         header: Text,
-        expand: bool,
-        body_width: int | None,
+        layout: _FrameLayout,
     ) -> RenderableType:
         """Place a header above the framed content."""
+        expand = layout.expand
+        body_width = layout.body_width
         container = Table.grid(expand=expand)
         container.add_column(width=body_width if body_width else None, no_wrap=True)
         container.add_row(header.copy())
         container.add_row(content)
         return container
 
+    ################################################################@##########
+    # INTERNAL: _frame_wrap_outside_side_header
+    ################################################################@##########
     def _frame_wrap_outside_side_header(
         self,
         content: RenderableType,
         *,
         header: Text,
-        is_left: bool,
-        expand: bool,
-        width: int | None,
+        layout: _FrameLayout,
     ) -> RenderableType:
         """Place a header beside the framed content."""
+        is_left = layout.is_header_left
+        expand = layout.expand
+        width = self.width
         header_cell = header.copy()
 
         if width is not None and width > 0:
@@ -384,142 +388,287 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
             container.add_row(content, header_cell)
         return container
 
-    def _frame_wrap_content(
-        self,
-        content: RenderableType,
-        *,
-        title: Text | None,
-        body_style: str,
-        border_style: str,
-        expand: bool,
-        show_border: bool,
-        width: int | None,
-    ) -> RenderableType:
-        """Apply the shared bordered or borderless wrapper."""
-        if not show_border:
-            return content
-        panel_width = width + 4 if (not expand and width) else None
-        return self._frame_wrap_panel(
-            content,
-            title=title,
-            body_style=body_style,
-            border_style=border_style,
-            expand=expand,
-            width=panel_width,
-        )
-
-    def _frame_overlay_error(
-        self,
-        renderable: RenderableType,
-        *,
-        error_message: str | None,
-        error_style: str,
-        width: int | None,
-    ) -> RenderableType:
-        """Overlay a shared error panel over the final renderable."""
-        if not error_message:
-            return renderable
-        aligned_text = Align(
-            Text.from_markup(error_message), align="center", vertical="middle"
-        )
-        panel_kwargs = {
-            "title": "Error",
-            "style": error_style,
-        }
-        if width is not None and width > 0:
-            panel_kwargs["width"] = width
-        return Panel(aligned_text, **panel_kwargs)
-
+    ################################################################@##########
+    # INTERNAL: _frame_render
+    ################################################################@##########
     def _frame_render(
         self,
         body_table: Table,
         *,
         layout: _FrameLayout,
-        title: Text | None,
         header: Text | None,
         footer: RenderableType | None,
-        height: int | None,
-        body_style: str,
-        header_style: str,
-        border_style: str,
-        error_style: str,
-        error_mode: str,
-        show_border: bool,
-        width: int | None,
     ) -> RenderableType:
         """Render the shared frame around a subclass-provided body table."""
-        self._frame_add_standard_rows(
-            body_table,
-            layout=layout,
-            title=title,
-            header=header,
-            header_style=header_style,
-            show_border=show_border,
-        )
+        # Rows that must appear ABOVE the body content.
+        # Rich's Table is append-only, so we build these separately and wrap.
+        pre_rows: list[Text] = []
 
-        if error_mode == "below":
-            self._frame_render_error_below(
-                body_table,
-                error_message=self._error_message,
-                error_style=error_style,
+        if not self.frame_styles.show_border and self.title_text:
+            title_row = self.title_text.copy()
+            title_row.style = self.frame_styles.header_style
+            title_row.justify = "center"
+            pre_rows.append(title_row)
+
+        if header and layout.is_header_inside and layout.is_header_top:
+            header_row = header.copy()
+            if not header_row.style:
+                header_row.style = self.frame_styles.header_style
+            pre_rows.append(header_row)
+
+        # Error row belongs BELOW body content.
+        if self.frame_styles.error_mode == "below" and self._error_message:
+            body_table.add_row(
+                Text.from_markup(self._error_message, style=self.frame_styles.error_style)
             )
 
-        self._frame_pad_body_rows(
-            body_table,
-            height=height,
-            show_border=show_border,
-            footer_rows=1 if footer is not None else 0,
-        )
+        # Pad to fixed height. Subtract pre_rows so body_table fills
+        # only its share of the budgeted rows.
+        if self.height is not None:
+            target_rows = self.height
+            if self.frame_styles.show_border:
+                target_rows -= 2
+            target_rows -= 1 if footer is not None else 0
+            target_rows -= len(pre_rows)
+            for _ in range(max(0, target_rows - body_table.row_count)):
+                body_table.add_row(Text(""))
 
-        content: RenderableType = body_table
+        # Build content: pre_rows above body_table when present.
+        content: RenderableType
+        if pre_rows:
+            wrapper = Table.grid(expand=layout.expand)
+            wrapper.add_column()
+            for row in pre_rows:
+                wrapper.add_row(row)
+            wrapper.add_row(body_table)
+            content = wrapper
+        else:
+            content = body_table
         if header and layout.is_header_inside and layout.is_header_side:
             content = self._frame_wrap_inside_side_header(
                 content,
                 header=header,
-                is_left=layout.is_header_left,
-                expand=layout.expand,
-                body_width=layout.body_width,
+                layout=layout,
             )
 
-        content = self._frame_stack_content_and_footer(
-            content,
-            footer=footer,
-            expand=layout.expand,
-        )
+        if footer is not None:
+            container = Table.grid(expand=layout.expand)
+            container.add_column()
+            container.add_row(content)
+            container.add_row(footer)
+            content = container
 
-        renderable = self._frame_wrap_content(
-            content,
-            title=title,
-            body_style=body_style,
-            border_style=border_style,
-            expand=layout.expand,
-            show_border=show_border,
-            width=layout.body_width,
-        )
+        if self.frame_styles.show_border:
+            panel_width = layout.body_width + 4 if (not layout.expand and layout.body_width) else None
+            panel_kwargs = {
+                "title": self.title_text,
+                "style": self.frame_styles.body_style,
+                "border_style": self.frame_styles.border_style,
+                "expand": layout.expand,
+            }
+            if panel_width:
+                panel_kwargs["width"] = panel_width
+            renderable: RenderableType = Panel(content, **panel_kwargs)
+        else:
+            renderable = content
 
         if header and not layout.is_header_inside:
             if layout.is_header_side:
                 renderable = self._frame_wrap_outside_side_header(
                     renderable,
                     header=header,
-                    is_left=layout.is_header_left,
-                    expand=layout.expand,
-                    width=width,
+                    layout=layout,
                 )
             else:
                 renderable = self._frame_wrap_outside_top_header(
                     renderable,
                     header=header,
-                    expand=layout.expand,
-                    body_width=layout.body_width,
+                    layout=layout,
                 )
 
-        if error_mode == "overlay":
-            return self._frame_overlay_error(
-                renderable,
-                error_message=self._error_message,
-                error_style=error_style,
-                width=width,
+        if self.frame_styles.error_mode == "overlay" and self._error_message:
+            aligned_text = Align(
+                Text.from_markup(self._error_message),
+                align="center",
+                vertical="middle",
             )
+            renderable_lines = self.console.render_lines(renderable=renderable)
+            renderable_height = len(renderable_lines)
+            panel_kwargs = {
+                "title": self.base_messages.error_title,
+                "subtitle": self.base_messages.error_subtitle,
+                "height": renderable_height,
+                "style": self.frame_styles.error_style,
+            }
+            if self.width is not None and self.width > 0:
+                panel_kwargs["width"] = self.width
+            return Panel(aligned_text, **panel_kwargs)
 
         return renderable
+
+    ################################################################@##########
+    # OVERRIDE POINT: _get_header_renderable
+    ################################################################@##########
+    def _get_header_renderable(self) -> Text | None:
+        """Return dynamic header content, defaulting to the configured header_text."""
+        if self.header_text is None:
+            return None
+        if isinstance(self.header_text, Text):
+            return self.header_text.copy()
+        return Text.from_markup(self.header_text)
+
+    ################################################################@##########
+    # OVERRIDE POINT: _get_footer_renderable
+    ################################################################@##########
+    def _get_footer_renderable(self) -> Text | None:
+        """Return dynamic footer content, defaulting to the configured footer_text."""
+        if not self.footer_text:  # None or empty string
+            return None
+        if isinstance(self.footer_text, Text):
+            return self.footer_text.copy()
+        return Text.from_markup(self.footer_text)
+
+    ################################################################@##########
+    # INTERNAL: _build_footer_text
+    ################################################################@##########
+    def _build_footer_text(
+        self,
+        *,
+        footer_parts: list[str],
+        footer_separator: str,
+    ) -> Text | None:
+        """Helper method to build shared footer text when footer parts are provided."""
+        if not footer_parts:
+            return None
+        footer_text = Text(footer_separator.join(footer_parts), style=self.frame_styles.footer_style)
+        footer_text.justify = "center"
+        return footer_text
+
+    ################################################################@##########
+    # OVERRIDE POINT: _prepare
+    ################################################################@##########
+    def _prepare(self) -> None:
+        """Hook executed before entering the interaction loop."""
+
+    ################################################################@##########
+    # ABSTRACT: _render_body
+    ################################################################@##########
+    def _render_body(self, body_space: _BodyRenderSpace) -> Table:
+        """Render the control-specific body using the available body space."""
+        raise NotImplementedError()
+
+    ################################################################@##########
+    # INTERNAL: _render
+    ################################################################@##########
+    def _render(self) -> RenderableType:
+        """Render current control state including shared frame/chrome."""
+        header = self._get_header_renderable()
+        footer = self._get_footer_renderable()
+        layout, body_space = self._frame_resolve_body_space(
+            header=header,
+            footer=footer,
+        )
+        body_table = self._render_body(body_space)
+        return self._frame_render(
+            body_table,
+            layout=layout,
+            header=header,
+            footer=footer,
+        )
+
+    ################################################################@##########
+    # ABSTRACT: _handle_key
+    ################################################################@##########
+    def _handle_key(self, key: str) -> str | None:
+        """Handle a key press and return action token (confirm/cancel/None)."""
+        raise NotImplementedError()
+
+    ################################################################@##########
+    # ABSTRACT: _confirm
+    ################################################################@##########
+    def _confirm(self) -> bool:
+        """Handle confirmation. Return False to continue editing."""
+        raise NotImplementedError()
+
+    ################################################################@##########
+    # ABSTRACT: value
+    ################################################################@##########
+    @property
+    def value(self) -> object:
+        """Return the current control value for result storage."""
+        raise NotImplementedError()
+
+    ################################################################@##########
+    # OVERRIDE POINT: _cancel
+    ################################################################@##########
+    def _cancel(self) -> None:
+        """Handle cancel action and set cancel result state."""
+        self.result = None
+
+    ################################################################@##########
+    # PUBLIC: run
+    ################################################################@##########
+    def run(self, *, reader: KeyReader | None = None):
+        """Run control lifecycle and return result."""
+        if self.before_run:
+            self.before_run(self)
+
+        self._prepare()
+        confirmed = False
+
+        with reader or self._get_reader() as key_reader:
+            with Live(
+                self._render(),
+                console=self.console,
+                transient=True,
+                auto_refresh=False,
+            ) as live:
+                while True:
+                    if self._should_exit_now():
+                        self._cancel()
+                        break
+
+                    key = key_reader.read_key()
+                    if not key:
+                        continue
+
+                    # Clear any active error overlay on the next key press.
+                    if self._error_message:
+                        self._error_message = None
+                        live.update(self._render())
+                        live.refresh()
+
+                    intercepted = self._intercept_key(key)
+                    if intercepted is None:
+                        live.update(self._render())
+                        live.refresh()
+                        continue
+                    key = intercepted
+
+                    common_action = self._handle_common_key(key)
+                    if common_action == "cancel":
+                        self._cancel()
+                        break
+
+                    action = self._handle_key(key)
+                    if action == "cancel":
+                        self._cancel()
+                        break
+
+                    if action == "confirm":
+                        if self._confirm():
+                            self.result = self.value
+                            confirmed = True
+                            break
+                        self._prepare()
+
+                    live.update(self._render())
+                    live.refresh()
+
+        if confirmed and not self.transient:
+            self.console.print(self._render())
+
+        if self.after_run:
+            self.after_run(self)
+
+        return self.result

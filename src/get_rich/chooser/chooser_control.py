@@ -4,15 +4,13 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Sequence
 
 from rich.console import Console, RenderableType
-from rich.live import Live
 from rich.table import Table
 from rich.text import Text
 
-from .base_control import BaseControl
-from .key_reader import KeyReader
-from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
+from ..base_control import BaseControl
+from ..text_buffer import TextBuffer, TextBufferStyle
 from .chooser_messages import ChooserMessages, _ChooserMessages, _merge_messages
-from .text_buffer import TextBuffer, TextBufferStyle
+from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
 
 
 # TODO:
@@ -61,26 +59,28 @@ class Chooser(BaseControl):
         self,
         *,
         choices: Iterable[str],
-        title_text: str = "",
-        header_text: str = "",
-        height: int | None = None,
-        max_height: int | None = None,
-        width: int | None = None,
+        enable_filtering: bool = False,
         selected_index: int | None = None,
         selected_value: str | None = None,
         wrap_navigation: bool = True,
-        styles: ChooserStyles | dict[str, Any] | None = None,
         messages: ChooserMessages | dict[str, Any] | None = None,
-        enable_filtering: bool = False,
         console: Console | None = None,
+        title_text: str | Text | None = None,
+        header_text: str | Text | None = None,
+        footer_text: str | Text | None = None,
+        height: int | None = None,
+        max_height: int | None = None,
+        width: int | None = None,
         transient: bool = True,
         keybindings: dict[str, Sequence[str]] | None = None,
-        before_run: Callable[[], None] | None = None,
-        after_run: Callable[[tuple[str, int] | None], None] | None = None,
-        on_change: Callable[[], None] | None = None,
-        on_key: Callable[[str], str | None] | None = None,
-        on_confirm: Callable[[str, int], bool] | None = None,
-        should_exit: Callable[[], bool] | None = None,
+        styles: ChooserStyles | dict[str, Any] | None = None,
+        # minimum_body_height is managed internally by Chooser
+        before_run: Callable[["Chooser"], None] | None = None,
+        after_run: Callable[["Chooser"], None] | None = None,
+        on_change: Callable[["Chooser"], None] | None = None,
+        on_key: Callable[[str, "Chooser"], str | None] | None = None,
+        on_confirm: Callable[["Chooser"], bool] | None = None,
+        should_exit: Callable[["Chooser"], bool] | None = None,
     ) -> None:
         """
         Initialize a Chooser.
@@ -88,43 +88,32 @@ class Chooser(BaseControl):
         Args:
             choices (Iterable[str]):
                 List of choice strings
-            title_text (str):
-                Title text displayed at the top of the chooser
-            header_text (str):
-                Header text displayed below the title
-            height (int | None):
-                Absolute height of the control including borders, title, header, and footer.
-                If specified, will pad with blank rows to reach this height. None = auto-size.
             enable_filtering (bool):
-                If True, enables text filtering functionality (default: False).
-            max_height (int | None):
-                Maximum height constraint without padding. None = use console height.
-            width (int | None):
-                Width of the chooser. None = auto-size to content (default),
-                0 = expand to fill screen width, >0 = fixed width in columns.
+                If True, enables in-control text filtering.
             selected_index (int | None):
                 Optional initial selected index
             selected_value (str | None):
                 Optional initial selected value (overrides index if found)
             wrap_navigation (bool):
                 If True, navigation wraps around at ends
-            styles (ChooserStyles | dict[str, Any] | None):
-                Optional styles overrides. See ChooserStyles for defaults.
             messages (ChooserMessages | dict[str, Any] | None):
                 Optional messages overrides.
-            keybindings (dict[str, Sequence[str]] | None):
-                Optional key binding overrides merged with defaults.
-                Available actions: ``up``, ``down`` — navigate;
-                ``home``, ``end`` — jump to first/last item;
-                ``page_up``, ``page_down`` — scroll by one page;
-                ``confirm`` — confirm selection; ``cancel`` — exit
-                (transient only); ``backspace`` — delete filter character;
-                ``select`` — toggle selection (MultiChooser only).
         """
+        merged_styles = _merge_styles(styles)
+
         super().__init__(
             console=console,
+            title_text=Text.from_markup(title_text) if isinstance(title_text, str) and title_text else title_text,
+            header_text=header_text,
+            footer_text=footer_text,
+            height=height,
+            max_height=max_height,
+            width=width,
+            styles=merged_styles,
+            messages=messages,
             transient=transient,
             keybindings=keybindings,
+            minimum_body_height=self.MIN_VISIBLE_WHEN_SCROLLING,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -138,16 +127,7 @@ class Chooser(BaseControl):
             value = Text.from_markup(choice)
             self.all_choices.append(Chooser.Choice(i, value))
 
-        self.styles: _ChooserStyles = _merge_styles(styles)
-        self.title_text: Text = Text.from_markup(title_text) if title_text else None
-        self.header_text: Text = (
-            Text.from_markup(header_text, style=self.styles.header_style)
-            if header_text
-            else None
-        )
-        self.height: int | None = height
-        self.max_height: int | None = max_height
-        self.width: int | None = width
+        self.styles: _ChooserStyles = merged_styles
         self.messages: _ChooserMessages = _merge_messages(messages)
 
         # Filtering attributes
@@ -157,8 +137,9 @@ class Chooser(BaseControl):
 
         self._highlighted_index: int = 0
         self._highlighted_choice: Chooser.Choice | None = None
-        self.on_confirm: Callable[[str, int], bool] | None = on_confirm
+        self.on_confirm: Callable[["Chooser"], bool] | None = on_confirm
         self.result: tuple[str, int] | tuple[None, None] | None = None
+        self._last_body_height: int = -1
 
         self.wrap_navigation = wrap_navigation
 
@@ -208,6 +189,16 @@ class Chooser(BaseControl):
         self._highlighted_choice = choice
         if self.on_change:
             self.on_change(self)
+
+    ################################################################@##########
+    # PROPERTY: value
+    ################################################################@##########
+    @property
+    def value(self) -> object:
+        choice = self.highlighted_choice
+        if choice is None:
+            return (None, None)
+        return (str(choice.value), choice.index)
 
     ################################################################@##########
     # VIRTUAL: _get_display_choices
@@ -281,10 +272,10 @@ class Chooser(BaseControl):
         return True
 
     ################################################################@##########
-    # VIRTUAL: _render_header
+    # VIRTUAL: _render_body_top_row
     ################################################################@##########
-    def _render_header(self, table: Table) -> None:
-        """Render header line if applicable. Can be overridden by subclasses."""
+    def _render_body_top_row(self, table: Table) -> None:
+        """Render body-top metadata row(s), such as filtering UI."""
         if self.enable_filtering:
             display_choices = self._get_display_choices()
             total_items = len(self.all_choices)
@@ -310,16 +301,15 @@ class Chooser(BaseControl):
             table.add_row(header_table)
 
     ################################################################@##########
-    # VIRTUAL: _render_footer
+    # VIRTUAL: _get_footer_renderable
     ################################################################@##########
-    def _get_footer_renderable(
-        self, display_choices: list[Chooser.Choice]
-    ) -> RenderableType | None:
+    def _get_footer_renderable(self) -> RenderableType | None:
         """Build footer content. Can be overridden by subclasses."""
-        return self._frame_build_footer_text(
+        if self.footer_text is not None:
+            return super()._get_footer_renderable()
+        return self._build_footer_text(
             footer_parts=self.footer_parts,
             footer_separator=self.messages.footer_separator,
-            footer_style=self.styles.footer_style,
         )
 
     ################################################################@##########
@@ -346,9 +336,9 @@ class Chooser(BaseControl):
             return choice_text, self.styles.body_style
 
     ################################################################@##########
-    # UTILITY: _render
+    # OVERRIDE: _render_body
     ################################################################@##########
-    def _render(self) -> RenderableType:
+    def _render_body(self, body_space) -> Table:
         display_choices = self._get_display_choices()
 
         if display_choices and self.highlighted_choice in display_choices:
@@ -356,30 +346,35 @@ class Chooser(BaseControl):
         else:
             self._highlighted_index = 0
 
-        layout = self._frame_resolve_layout(
-            width=self.width,
-            show_border=self.styles.show_border,
-            title=self.title_text,
-            header_location=self.styles.header_location,
-        )
+        self._last_body_height = body_space.height
+
+        body_width = None
+        if self.width is not None and self.width > 0:
+            body_width = self.width - (4 if self.frame_styles.show_border else 0)
+
+        title_width = (len(self.title_text) + 2) if self.title_text else 0
 
         # Create and populate the choices table
         choices_table = Table(
-            style=self.styles.body_style,
+            style=self.frame_styles.body_style,
             padding=self.styles.option_padding,
             collapse_padding=True,
             show_edge=False,
             show_header=False,
-            expand=layout.expand,
-            min_width=layout.title_width,
+            expand=self.width == 0,
+            min_width=title_width,
         )
-        choices_table.add_column(width=layout.body_width, no_wrap=True)
+        choices_table.add_column(width=body_width, no_wrap=True)
 
-        self._render_header(choices_table)
+        self._render_body_top_row(choices_table)
 
         # Calculate visible window for scrolling
         # Pass current row count so we know what's already in the table
-        max_items = self._visible_count(display_choices, choices_table.row_count)
+        max_items = self._visible_count(
+            display_choices,
+            table_rows_so_far=choices_table.row_count,
+            available_body_height=body_space.height,
+        )
         total_items = len(display_choices)
 
         if total_items <= max_items:
@@ -428,72 +423,43 @@ class Chooser(BaseControl):
                 style=self.styles.scroll_indicator_style,
             )
             choices_table.add_row(down_text)
-
-        return self._frame_render(
-            choices_table,
-            layout=layout,
-            title=self.title_text,
-            header=self.header_text,
-            footer=self._get_footer_renderable(display_choices),
-            height=self.height,
-            body_style=self.styles.body_style,
-            header_style=self.styles.header_style,
-            border_style=self.styles.border_style,
-            error_style=self.styles.error_style,
-            error_mode=self.styles.error_mode,
-            show_border=self.styles.show_border,
-            width=self.width,
-        )
+        return choices_table
 
     ################################################################@##########
-    # UTILITY: _visible_count
+    # INTERNAL: _visible_count
     ################################################################@##########
     def _visible_count(
         self,
         display_choices: list[Chooser.Choice] | None = None,
         table_rows_so_far: int = 0,
+        available_body_height: int | None = None,
     ) -> int:
         """Calculate the number of visible item slots based on absolute height constraints.
 
         Args:
             display_choices: List of choices to display
-            table_rows_so_far: Number of rows already in the table (title, header, etc.)
+            table_rows_so_far: Number of rows already in the body table before options.
         """
         if display_choices is None:
             display_choices = self._get_display_choices()
 
-        # Determine the maximum absolute height
-        if self.height is not None:
-            absolute_height = self.height
-        elif self.max_height is not None:
-            absolute_height = self.max_height
-        else:
-            absolute_height = self.console.height
+        if available_body_height is None:
+            available_body_height = self._last_body_height
 
-        # Calculate available rows for items
-        available_rows = absolute_height
+        if available_body_height == -1:
+            return max(1, len(display_choices))
 
-        # Subtract borders if enabled
-        if self.styles.show_border:
-            available_rows -= 2
+        available_rows = max(1, available_body_height - table_rows_so_far)
 
-        # Subtract rows already in the table (title, header text, filter row, etc.)
-        available_rows -= table_rows_so_far
-
-        # Subtract 1 for footer if present
-        if self.footer_parts and any(self.footer_parts):
-            available_rows -= 1
-
-        # Add a safety-net size to ensure there's enough room for the items
-        # and scrolling if needed.
+        # Add a safety-net size when scrolling is needed.
         if len(display_choices) > available_rows:
-            available_rows = max(available_rows, self.MIN_VISIBLE_WHEN_SCROLLING)
+            available_rows = max(available_rows, self.minimum_body_height)
             available_rows = min(len(display_choices), available_rows)
 
         return max(1, available_rows)
 
     ################################################################@##########
-    # UTILITY: _filter_choices
+    # INTERNAL: _filter_choices
     ################################################################@##########
     def _filter_choices(self) -> None:
         """Apply current filter to choices."""
@@ -519,144 +485,83 @@ class Chooser(BaseControl):
             self.highlighted_choice = None
 
     ################################################################@##########
-    # INTERNAL: _choose
+    # OVERRIDE: _handle_key
     ################################################################@##########
-    def _choose(self, reader: KeyReader) -> bool:
-        """Run the main event loop until user confirms or cancels.
+    def _handle_key(self, key: str) -> str | None:
+        """Handle a single key press for chooser interaction."""
+        display_choices = self._get_display_choices()
+        update_choice = True
 
-        Returns:
-            True if user confirmed selection, False if cancelled.
-        """
-        with Live(
-            self._render(),
-            console=self.console,
-            transient=self.transient,
-            auto_refresh=False,
-        ) as live:
-            while True:
-                # Check if we should exit early via shared base logic
-                if self._should_exit_now():
-                    return False
+        if key in self.keybindings.get("up", []):
+            if self._highlighted_index > 0:
+                self._highlighted_index -= 1
+            elif self.wrap_navigation and display_choices:
+                self._highlighted_index = len(display_choices) - 1
 
-                key = reader.read_key()
+        elif key in self.keybindings.get("down", []):
+            if self._highlighted_index < len(display_choices) - 1:
+                self._highlighted_index += 1
+            elif self.wrap_navigation and display_choices:
+                self._highlighted_index = 0
 
-                # Ignore empty keys (unrecognized sequences, etc.)
-                if not key:
-                    continue
+        elif key in self.keybindings.get("home", []):
+            self._highlighted_index = 0
 
-                # If an error overlay is active, clear it on any key press and re-render
-                if self._error_message:
-                    self._error_message = None
-                    live.update(self._render())
-                    live.refresh()
-                    continue
+        elif key in self.keybindings.get("end", []):
+            if display_choices:
+                self._highlighted_index = len(display_choices) - 1
 
-                # Shared on_key interception pipeline
-                intercepted = self._intercept_key(key)
-                if intercepted is None:
-                    live.update(self._render())
-                    live.refresh()
-                    continue
-                key = intercepted
+        elif key in self.keybindings.get("page_up", []):
+            step = max(1, self._visible_count(display_choices) - 1)
+            self._highlighted_index = max(0, self._highlighted_index - step)
 
-                # Shared transient-aware cancel handling
-                common_action = self._handle_common_key(key)
-                if common_action == "cancel":
-                    return False
+        elif key in self.keybindings.get("page_down", []):
+            if display_choices:
+                step = max(1, self._visible_count(display_choices) - 1)
+                self._highlighted_index = min(
+                    len(display_choices) - 1,
+                    self._highlighted_index + step,
+                )
 
-                display_choices = self._get_display_choices()
-                update_choice = True
+        elif key in self.keybindings.get("confirm", []):
+            return "confirm"
 
-                if key in self.keybindings.get("up", []):
-                    if self._highlighted_index > 0:
-                        self._highlighted_index -= 1
-                    elif self.wrap_navigation and display_choices:
-                        self._highlighted_index = len(display_choices) - 1
+        else:
+            if self._handle_filter_key(key):
+                update_choice = False
+            elif self._handle_other_key(key):
+                return "confirm"
+            else:
+                update_choice = False
 
-                elif key in self.keybindings.get("down", []):
-                    if self._highlighted_index < len(display_choices) - 1:
-                        self._highlighted_index += 1
-                    elif self.wrap_navigation and display_choices:
-                        self._highlighted_index = 0
+        if display_choices and update_choice:
+            self.highlighted_choice = display_choices[self._highlighted_index]
 
-                elif key in self.keybindings.get("home", []):
-                    self._highlighted_index = 0
+        return None
 
-                elif key in self.keybindings.get("end", []):
-                    if display_choices:
-                        self._highlighted_index = len(display_choices) - 1
-
-                elif key in self.keybindings.get("page_up", []):
-                    step = max(1, self._visible_count(display_choices) - 1)
-                    self._highlighted_index = max(0, self._highlighted_index - step)
-
-                elif key in self.keybindings.get("page_down", []):
-                    if display_choices:
-                        step = max(1, self._visible_count(display_choices) - 1)
-                        self._highlighted_index = min(
-                            len(display_choices) - 1,
-                            self._highlighted_index + step,
-                        )
-
-                elif key in self.keybindings.get("confirm", []):
-                    return True
-
-                else:
-                    if self._handle_filter_key(key):
-                        update_choice = False
-                    elif self._handle_other_key(key):
-                        return True
-                    else:
-                        update_choice = False
-
-                if display_choices and update_choice:
-                    self.highlighted_choice = display_choices[self._highlighted_index]
-
-                live.update(self._render())
-                live.refresh()
-
-    ################################################################@##########
-    # PUBLIC: run
-    ################################################################@##########
-    def run(
-        self, *, reader: KeyReader | None = None
-    ) -> tuple[str, int] | tuple[None, None]:
-        """Run the chooser and return the selected value and index."""
-        if self.before_run:
-            self.before_run(self)
-
+    def _prepare(self) -> None:
         self._prepare_choices()
 
-        with reader or self._get_reader() as key_reader:
-            while True:
-                confirmed = self._choose(key_reader)
+    def _set_confirmed_result(self) -> None:
+        choice = self.highlighted_choice
+        if choice is None:
+            self.result = (None, None)
+        else:
+            self.result = (str(choice.value), choice.index)
 
-                if not confirmed:
-                    self.result = (None, None)
-                    break
+    def _cancel(self) -> None:
+        self.result = (None, None)
 
-                # Validate selection
-                error = self._validate_selection()
-                if error:
-                    self._error_message = error
-                    continue
+    def _confirm(self) -> bool:
+        error = self._validate_selection()
+        if error:
+            self._error_message = error
+            return False
 
-                # Call confirmation hook if present
-                if self.on_confirm:
-                    if not self.on_confirm(self):
-                        # Hook wants to continue
-                        self._prepare_choices()
-                        continue
+        if self.on_confirm:
+            if not self.on_confirm(self):
+                return False
 
-                # All good - set result and return
-                choice = self.highlighted_choice
-                if choice is None:
-                    self.result = (None, None)
-                else:
-                    self.result = (str(choice.value), choice.index)
-                break
-
-        if self.after_run:
-            self.after_run(self)
-
-        return self.result  # type: ignore[return-value]
+        self._error_message = None
+        self._set_confirmed_result()
+        return True

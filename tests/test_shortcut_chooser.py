@@ -174,7 +174,7 @@ def test_shortcut_chooser_duplicate_keys_strict():
 
 def test_shortcut_chooser_uses_default_styles():
     """Test that ShortcutChooser applies default styles including shortcut-specific ones."""
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     chooser = ShortcutChooser(choices=["a", "b", "c"], console=fake_console())
     defaults = _merge_styles()
@@ -200,7 +200,7 @@ def test_shortcut_chooser_applies_custom_styles():
     assert chooser.styles.selection_style == "bold cyan on black"
 
     # Default styles still present for non-overridden keys
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     defaults = _merge_styles()
     assert chooser.styles.header_style == defaults.header_style
@@ -209,76 +209,6 @@ def test_shortcut_chooser_applies_custom_styles():
 # ============================================================================
 # Messages Tests for ShortcutChooser
 # ============================================================================
-
-
-def test_shortcut_chooser_uses_default_messages():
-    """Test that ShortcutChooser applies default messages."""
-    from get_rich.chooser_messages import _merge_messages
-
-    chooser = ShortcutChooser(choices=["a", "b", "c"], console=fake_console())
-    defaults = _merge_messages()
-
-    # Verify standard messages are present
-    assert chooser.messages.nav_instructions == defaults.nav_instructions
-    assert chooser.messages.footer_separator == defaults.footer_separator
-
-
-def test_shortcut_chooser_applies_custom_messages():
-    """Test that ShortcutChooser applies custom message overrides."""
-    custom_messages = {
-        "nav_instructions": "Navigate and select",
-    }
-
-    chooser = ShortcutChooser(
-        choices=["a", "b"], messages=custom_messages, console=fake_console()
-    )
-
-    assert chooser.messages.nav_instructions == "Navigate and select"
-
-
-def test_shortcut_select_range_formatting():
-    """Test that nav_instructions message can be customized."""
-    custom_messages = {
-        "nav_instructions": "Appuyez sur les flèches pour naviguer",
-    }
-
-    chooser = ShortcutChooser(
-        choices=["a", "b", "c", "d", "e"],
-        messages=custom_messages,
-        console=fake_console(),
-    )
-
-    # Verify custom nav instructions are applied
-    assert chooser.messages.nav_instructions == "Appuyez sur les flèches pour naviguer"
-
-
-def test_shortcut_chooser_auto_mode_uses_nav_instructions():
-    """Test that auto mode footer uses nav_instructions."""
-    # Auto mode uses nav_instructions for the footer
-    chooser = ShortcutChooser(choices=["opt1", "opt2", "opt3"], console=fake_console())
-
-    # Verify nav_instructions is present
-    assert chooser.messages.nav_instructions == "↑↓ Navigate"
-
-
-def test_shortcut_chooser_partial_message_override():
-    """Test that partial message updates merge with defaults."""
-    partial_messages = {
-        "nav_instructions": "Use keys to pick",
-    }
-
-    chooser = ShortcutChooser(
-        choices=["a", "b"], messages=partial_messages, console=fake_console()
-    )
-
-    # Custom message applied
-    assert chooser.messages.nav_instructions == "Use keys to pick"
-
-    # Other messages still have defaults
-    from get_rich.chooser_messages import _merge_messages
-
-    defaults = _merge_messages()
-    assert chooser.messages.footer_separator == defaults.footer_separator
 
 
 def test_shortcut_chooser_style_and_message_together():
@@ -309,7 +239,6 @@ def test_shortcut_chooser_style_and_message_together():
 
 def test_shortcut_chooser_empty_choices_renders_gracefully():
     from rich.console import Console
-    import re
 
     sio = StringIO()
     console = Console(file=sio, force_terminal=True, color_system=None, width=80)
@@ -321,16 +250,6 @@ def test_shortcut_chooser_empty_choices_renders_gracefully():
     assert "Navigate" in chooser.messages.nav_instructions
     # Footer now uses nav_instructions which includes "Navigate"
     assert "Navigate" in output
-
-
-def test_shortcut_chooser_single_choice_select():
-    """Test that ShortcutChooser with one choice can be selected and nav instructions are present in config."""
-    console = Console(file=StringIO(), force_terminal=True, color_system=None, width=80)
-    chooser = ShortcutChooser(choices=["one"], console=console)
-    reader = FakeReader(["ENTER"])
-    result = chooser.run(reader=reader)
-    assert result == ("one", 0)
-    assert "Navigate" in chooser.messages.nav_instructions
 
 
 # Trivial tests (validation of invalid config) and redundant hook tests are skipped

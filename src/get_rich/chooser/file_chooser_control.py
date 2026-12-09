@@ -8,15 +8,15 @@ import sys
 from rich.console import Console
 from rich.text import Text
 
+from ..key_reader import KeyReader
 from .chooser_control import Chooser
-from .key_reader import KeyReader
-from .chooser_styles import ChooserStyles
 from .chooser_messages import ChooserMessages
+from .chooser_styles import ChooserStyles
 
 IS_WINDOWS = sys.platform == "win32"
 
 if IS_WINDOWS:
-    import win32api
+    import ctypes
 
 
 def _is_hidden(p: Path) -> bool:
@@ -35,16 +35,19 @@ def _is_hidden(p: Path) -> bool:
     return False
 
 
-def _get_volumes_win32():
+def _get_volumes_win32() -> dict[str, str] | None:
     if IS_WINDOWS:
-        drives_string = win32api.GetLogicalDriveStrings()
-        drives = drives_string.split("\000")[:-1]
+        kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        drive_mask = kernel32.GetLogicalDrives()
         volumes = {}
-        for drive in drives:
-            try:
-                volume_info = win32api.GetVolumeInformation(drive)
-                volumes[drive] = volume_info[0]
-            except Exception:
+        for i in range(26):
+            if not drive_mask & (1 << i):
+                continue
+            drive = f"{chr(ord('A') + i)}:\\"
+            label = ctypes.create_unicode_buffer(261)
+            if kernel32.GetVolumeInformationW(drive, label, len(label), None, None, None, None, 0):
+                volumes[drive] = label.value
+            else:
                 volumes[drive] = "Local Disk"
         return volumes
     return None
@@ -53,6 +56,9 @@ def _get_volumes_win32():
 class FileChooser(Chooser):
     """A chooser that allows selection of a file or directory."""
 
+    ################################################################@##########
+    # INIT: __init__
+    ################################################################@##########
     def __init__(
         self,
         *,
@@ -63,19 +69,22 @@ class FileChooser(Chooser):
         exclude_dunder: bool = False,
         glob: str | Iterable[str] = "*",
         auto_filter: bool = True,
-        title_text: str = "",
-        header_text: str = "",
+        # choices is managed internally by FileChooser
+        # enable_filtering is managed internally by FileChooser
+        selected_index: int | None = None,
+        selected_value: str | None = None,
+        wrap_navigation: bool = True,
+        messages: ChooserMessages | None = None,
+        console: Console | None = None,
+        title_text: str | Text | None = None,
+        header_text: str | Text | None = None,
+        footer_text: str | Text | None = None,
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
-        selected_index: int | None = None,
-        selected_value: str | None = None,
-        keybindings: dict[str, Sequence[str]] | None = None,
-        wrap_navigation: bool = True,
-        styles: ChooserStyles | None = None,
-        messages: ChooserMessages | None = None,
-        console: Console | None = None,
         transient: bool = True,
+        keybindings: dict[str, Sequence[str]] | None = None,
+        styles: ChooserStyles | None = None,
         before_run: Callable[["FileChooser"], None] | None = None,
         after_run: Callable[["FileChooser"], None] | None = None,
         on_change: Callable[["FileChooser"], None] | None = None,
@@ -117,11 +126,13 @@ class FileChooser(Chooser):
         self.exclude_dunder: bool = exclude_dunder
         self.glob: Iterable[str] = glob
         self.auto_filter: bool = auto_filter
+        self._user_on_confirm = on_confirm
 
         super().__init__(
             choices=[],
             title_text=title_text,
             header_text=header_text,
+            footer_text=footer_text,
             height=height,
             max_height=max_height,
             width=width,
@@ -138,11 +149,14 @@ class FileChooser(Chooser):
             after_run=after_run,
             on_change=on_change,
             on_key=on_key,
-            on_confirm=on_confirm or self._on_confirm,
+            on_confirm=self._on_confirm,
             should_exit=should_exit,
         )
         # Parent already calls _prepare_choices() which builds file list
 
+    ################################################################@##########
+    # OVERRIDE: _prepare_choices
+    ################################################################@##########
     def _prepare_choices(self) -> None:
         """Build the file/directory list and prepare for display."""
         # Determine current directory and selected file
@@ -247,25 +261,33 @@ class FileChooser(Chooser):
         # Call parent to apply text filtering and build filtered_choices
         super()._prepare_choices()
 
+    ################################################################@##########
+    # INTERNAL: _on_confirm
+    ################################################################@##########
     def _on_confirm(self, chooser: "FileChooser") -> bool:
         selected_value = str(chooser.highlighted_choice)
         selected_index = (
             chooser.highlighted_choice.index if chooser.highlighted_choice else 0
         )
+        # Rows are "name", "name/ ", or "./    (full path)" for ., .. and drives.
+        selected_name = selected_value.split("   (")[0].rstrip()
 
         if self.choose_dirs:
             if selected_index != 0:
-                selected_name = selected_value.split()[0]
                 self.current_path = Path(self.current_path / selected_name).resolve()
                 return False
         else:
-            selected_name = selected_value.split()[0]
             self.current_path = Path(self.current_path / selected_name).resolve()
             if self.current_path.is_dir():
                 return False
 
+        if self._user_on_confirm and not self._user_on_confirm(self):
+            return False
         return True
 
+    ################################################################@##########
+    # OVERRIDE: run
+    ################################################################@##########
     def run(self, *, reader: KeyReader | None = None) -> Path | None:  # type: ignore[override]
         sel, _ = super().run(reader=reader)
         if not sel:

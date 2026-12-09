@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rich import print
 
-from . import Chooser, Input, InputMessages, InputStyles
+from .. import Chooser, Input, InputMessages, InputStyles
 
 
 def basic_input() -> None:
@@ -37,10 +37,10 @@ def input_with_default_value() -> None:
         print("Cancelled")
 
 
-def input_with_prompt_character() -> None:
+def input_with_prompt_char() -> None:
     control = Input(
         prompt="Search query",
-        prompt_character=" > ",
+        styles={"prompt_char": " > "},
     )
     value = control.run()
     if value is not None:
@@ -148,7 +148,6 @@ def input_multiline_chat_style() -> None:
             "confirm": ["ENTER"],
         },
         width=74,
-        height=10,
     )
     value = control.run()
     if value is not None:
@@ -169,7 +168,6 @@ def input_multiline_free_form() -> None:
             "confirm": ["CTRL_D"],
         },
         width=74,
-        height=10,
     )
     value = control.run()
     if value is not None:
@@ -215,7 +213,6 @@ def input_multiline_toggle_chat_vs_free_form() -> None:
         multiline=True,
         keybindings=keybindings,
         width=74,
-        height=10,
     )
     value = control.run()
     if value is not None:
@@ -226,13 +223,12 @@ def input_multiline_toggle_chat_vs_free_form() -> None:
         print("Cancelled")
 
 
-def input_multiline_bordered_fixed_height() -> None:
+def input_multiline_bordered_layout() -> None:
     control = Input(
         prompt="Notes",
         title_text="Multiline Footer Layout Check",
-        header_text="Border + fixed height to verify footer placement",
+        header_text="Bordered multiline input with auto-sized height",
         multiline=True,
-        height=12,
         width=74,
         styles={
             "show_border": True,
@@ -336,6 +332,7 @@ def input_with_custom_styles_and_messages() -> None:
         "caret_style": "blink2 bold bright_white on dark_blue",
         "caret_mode": "block",
         "footer_style": "grey70",
+        "prompt_char": "> ",
     }
     messages: InputMessages = {
         "edit_instructions": "Type text",
@@ -435,6 +432,7 @@ def input_with_bordered_retro_terminal_style() -> None:
         "header_style": "bold bright_green",
         "prompt_style": "bright_green",
         "prompt_char_style": "bright_green",
+        "prompt_char": " $ ",
         "input_style": "bright_green",
         "caret_style": "blink bright_black on bright_green",
         "caret_mode": "block",
@@ -442,7 +440,6 @@ def input_with_bordered_retro_terminal_style() -> None:
     }
     control = Input(
         prompt="command",
-        prompt_character=" $ ",
         default_value="tail -f /var/log/system.log",
         title_text="Retro Terminal",
         header_text="Bordered green-on-black shell look",
@@ -503,7 +500,7 @@ input_demos = {
         basic_input,
         basic_input_not_transient,
         input_with_default_value,
-        input_with_prompt_character,
+        input_with_prompt_char,
         input_with_constrained_width_scroll,
         input_with_constrained_width_and_max_length,
         input_with_mask_text,
@@ -515,7 +512,7 @@ input_demos = {
         input_multiline_chat_style,
         input_multiline_free_form,
         input_multiline_toggle_chat_vs_free_form,
-        input_multiline_bordered_fixed_height,
+        input_multiline_bordered_layout,
     ],
     "Input Validation": [
         input_with_lambda_validator,

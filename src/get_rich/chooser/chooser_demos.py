@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rich import print
 
-from . import (
+from .. import (
     Chooser,
     FileChooser,
     MultiChooser,

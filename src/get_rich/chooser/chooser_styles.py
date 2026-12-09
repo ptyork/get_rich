@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict, field
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
-from .base_styles import BaseStyles, _BaseStyles
-from .text_styles import TextEditingStyles, _TextEditingStyles
+from ..base_styles import BaseStyles, _BaseStyles
+from ..text_styles import TextEditingStyles, _TextEditingStyles
 
 
 class ChooserStyles(BaseStyles, total=False):

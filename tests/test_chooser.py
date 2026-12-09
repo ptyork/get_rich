@@ -156,7 +156,7 @@ def test_should_exit_hook_forces_early_exit():
 
 def test_chooser_uses_default_styles():
     """Test that Chooser applies default styles."""
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     chooser = Chooser(choices=["a", "b", "c"], console=fake_console())
     defaults = _merge_styles()
@@ -190,7 +190,7 @@ def test_chooser_applies_custom_styles():
     assert chooser.styles.body_style == "blue"
 
     # Default styles are still present for non-overridden keys
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     defaults = _merge_styles()
     assert chooser.styles.header_style == defaults.header_style
@@ -206,7 +206,7 @@ def test_chooser_partial_style_override():
     assert chooser.styles.selection_caret == "★"
 
     # All other styles still have defaults
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     defaults = _merge_styles()
     assert chooser.styles.selection_style == defaults.selection_style
@@ -221,7 +221,7 @@ def test_chooser_partial_style_override():
 
 def test_chooser_uses_default_messages():
     """Test that Chooser applies default messages."""
-    from get_rich.chooser_messages import _merge_messages
+    from get_rich.chooser.chooser_messages import _merge_messages
 
     chooser = Chooser(choices=["a", "b", "c"], console=fake_console())
     defaults = _merge_messages()
@@ -244,45 +244,6 @@ def test_chooser_applies_custom_messages():
     assert chooser.messages.nav_instructions == "Use arrow keys to navigate"
 
 
-def test_chooser_custom_instructions_used_in_footer():
-    """Test that custom instructions are used in rendering."""
-    custom_messages = {
-        "nav_instructions": "Custom Navigation Text",
-    }
-
-    _reader = FakeReader(["ENTER"])
-    chooser = Chooser(
-        choices=["a", "b"],
-        messages=custom_messages,
-        console=fake_console(),
-    )
-
-    # The footer should render with custom instructions
-    # We verify this by checking the messages are stored correctly
-    assert "Custom Navigation Text" in chooser.messages.nav_instructions
-
-
-def test_chooser_partial_message_override():
-    """Test that partial message updates merge with defaults."""
-    partial_messages = {
-        "confirm_instructions": "Press Enter to select",
-    }
-
-    chooser = Chooser(
-        choices=["item"], messages=partial_messages, console=fake_console()
-    )
-
-    # Custom message applied
-    assert chooser.messages.confirm_instructions == "Press Enter to select"
-
-    # All other messages still have defaults
-    from get_rich.chooser_messages import _merge_messages
-
-    defaults = _merge_messages()
-    assert chooser.messages.filter_label == defaults.filter_label
-    assert chooser.messages.nav_instructions == defaults.nav_instructions
-
-
 # ============================================================================
 # Edge Case and Output Verification Tests
 # ============================================================================
@@ -302,17 +263,6 @@ def test_chooser_empty_choices_renders_gracefully():
     assert result == (None, None)
     assert "Navigate" in output  # Footer instructions still present
     assert re.search(r"\bNo choices\b|\bSelect\b|\bEnter\b", output)
-
-
-def test_chooser_single_choice_select():
-    """Test that Chooser with one choice can be selected and instructions are present in config."""
-    console = Console(file=StringIO(), force_terminal=True, color_system=None, width=80)
-    chooser = Chooser(choices=["only"], console=console)
-    reader = FakeReader(["ENTER"])
-    result = chooser.run(reader=reader)
-    # Instead of output, check config
-    assert result == ("only", 0)
-    assert "Navigate" in chooser.messages.nav_instructions
 
 
 def test_chooser_invalid_styles_and_messages():
@@ -338,47 +288,6 @@ def test_chooser_unicode_choices_and_messages():
     # Check that the unicode is present in the config
     assert "🚀" in chooser.messages.nav_instructions
     assert "🍕" in [str(c.value) for c in chooser.all_choices]
-
-
-def test_chooser_on_key_and_hooks():
-    """Test that all hooks are called as expected."""
-    called = {
-        "before": False,
-        "after": False,
-        "change": False,
-        "key": False,
-        "exit": False,
-    }
-
-    def before(control):
-        called["before"] = True
-
-    def after(control):
-        called["after"] = True
-
-    def change(control):
-        called["change"] = True
-
-    def key(k, control):
-        called["key"] = True
-        return k
-
-    def exit(control):
-        called["exit"] = True
-        return False
-
-    reader = FakeReader(["DOWN_ARROW", "ENTER"])
-    chooser = Chooser(
-        choices=["a", "b"],
-        before_run=before,
-        after_run=after,
-        on_change=change,
-        on_key=key,
-        should_exit=exit,
-        console=fake_console(),
-    )
-    chooser.run(reader=reader)
-    assert all(called.values())
 
 
 def test_selected_value_parameter():

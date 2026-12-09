@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Any, TypedDict, cast
+from typing import Any, cast
+
+from ..base_messages import BaseMessages, _BaseMessages
 
 
-class InputMessages(TypedDict, total=False):
+class InputMessages(BaseMessages, total=False):
     """Message strings that users can provide to override defaults."""
 
     edit_instructions: str
@@ -27,7 +29,7 @@ class InputMessages(TypedDict, total=False):
 
 
 @dataclass
-class _InputMessages:
+class _InputMessages(_BaseMessages):
     edit_instructions: str = ""
     nav_instructions: str = ""
     confirm_instructions: str = ""

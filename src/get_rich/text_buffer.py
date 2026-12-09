@@ -55,11 +55,15 @@ NON_TEXT_KEYS = {
 
 @dataclass
 class TextBufferStyle(_TextEditingStyles):
-    pass
+    """Style configuration for text rendering, inherited from base editing styles."""
 
 
 class TextBuffer:
-    """Editable text buffer that can be embedded or driven by a parent control."""
+    """Editable text buffer that can be embedded or driven by a parent control.
+
+    Manages single- or multi-line text, cursor position, and key handling.
+    Provides both direct insertion and key-driven editing operations.
+    """
 
     def __init__(
         self,
@@ -67,25 +71,56 @@ class TextBuffer:
         *,
         multiline: bool = False,
         max_length: int | None = None,
+        max_lines: int | None = None,
     ) -> None:
+        """Initialize a TextBuffer.
+
+        Args:
+            value (str):
+                Initial text content. Defaults to empty string.
+            multiline (bool):
+                If True, buffer supports multiple lines. If False, newlines become spaces.
+                Defaults to False.
+            max_length (int | None):
+                Maximum total character count. None means unlimited. Defaults to None.
+            max_lines (int | None):
+                Maximum number of lines. Only applies if multiline=True. Defaults to None.
+        """
         self.multiline = multiline
         self.max_length = max_length
+        self.max_lines = max_lines
         self._lines: list[str] = [""]
         self.cursor_row = 0
         self.cursor_col = 0
         self._scroll_col = 0
         self.value = value
 
-    def _normalize_single_line_text(self, text: str) -> str:
-        """Convert newline variants to a single space for single-line buffers."""
-        return re.sub(r"\r\n|\r|\n", " ", text)
+    ################################################################@##########
+    # PROPERTIES: Content and Cursor State
+    ################################################################@##########
 
     @property
     def value(self) -> str:
+        """Get the full text content as a single joined string."""
         return "\n".join(self._lines)
+
+    @property
+    def lines(self) -> tuple[str, ...]:
+        """Get immutable snapshot of logical lines in the buffer."""
+        return tuple(self._lines)
+
+    @property
+    def line_count(self) -> int:
+        """Get current number of logical lines."""
+        return len(self._lines)
+
+    def line_length(self, row: int) -> int:
+        """Get the length of a specific line (number of characters)."""
+        return len(self._lines[row])
 
     @value.setter
     def value(self, new_value: str) -> None:
+        """Set the full text content (auto-normalizes for single/multiline mode)."""
         if not self.multiline:
             lines = [self._normalize_single_line_text(new_value)]
         else:
@@ -98,6 +133,7 @@ class TextBuffer:
 
     @property
     def cursor_position(self) -> int:
+        """Get cursor position as a flat index into the entire text (including newlines)."""
         if not self.multiline:
             return self.cursor_col
         position = 0
@@ -109,6 +145,7 @@ class TextBuffer:
 
     @cursor_position.setter
     def cursor_position(self, position: int) -> None:
+        """Set cursor position from a flat index into the entire text."""
         position = max(0, position)
         if not self.multiline:
             self.cursor_row = 0
@@ -133,12 +170,15 @@ class TextBuffer:
         self.cursor_col = len(self._lines[-1])
 
     def snapshot(self) -> tuple[tuple[str, ...], int, int]:
+        """Return immutable snapshot of (lines, cursor_row, cursor_col) for undo/comparison."""
         return tuple(self._lines), self.cursor_row, self.cursor_col
 
-    def _current_line(self) -> str:
-        return self._lines[self.cursor_row]
+    ################################################################@##########
+    # PUBLIC API: Text Insertion and Editing
+    ################################################################@##########
 
     def insert_text(self, text: str) -> None:
+        """Insert text at cursor position (handles newlines in multiline mode)."""
         if not self.multiline:
             text = self._normalize_single_line_text(text)
 
@@ -161,7 +201,10 @@ class TextBuffer:
             self.cursor_col += 1
 
     def insert_newline(self) -> None:
+        """Insert a line break at cursor position (multiline mode only)."""
         if not self.multiline:
+            return
+        if self.max_lines is not None and len(self._lines) >= self.max_lines:
             return
         line = self._current_line()
         before = line[: self.cursor_col]
@@ -172,6 +215,7 @@ class TextBuffer:
         self.cursor_col = 0
 
     def backspace(self) -> None:
+        """Delete character before cursor (or join lines in multiline mode)."""
         if self.cursor_col > 0:
             line = self._current_line()
             self._lines[self.cursor_row] = (
@@ -189,6 +233,7 @@ class TextBuffer:
             self.cursor_row -= 1
 
     def delete(self) -> None:
+        """Delete character at cursor (or join next line in multiline mode)."""
         line = self._current_line()
         if self.cursor_col < len(line):
             self._lines[self.cursor_row] = (
@@ -200,7 +245,12 @@ class TextBuffer:
             self._lines[self.cursor_row] = line + self._lines[self.cursor_row + 1]
             del self._lines[self.cursor_row + 1]
 
+    ################################################################@##########
+    # PUBLIC API: Cursor Movement
+    ################################################################@##########
+
     def move_left(self) -> None:
+        """Move cursor one character left (or to end of previous line in multiline mode)."""
         if self.cursor_col > 0:
             self.cursor_col -= 1
         elif self.multiline and self.cursor_row > 0:
@@ -208,6 +258,7 @@ class TextBuffer:
             self.cursor_col = len(self._lines[self.cursor_row])
 
     def move_right(self) -> None:
+        """Move cursor one character right (or to start of next line in multiline mode)."""
         line = self._current_line()
         if self.cursor_col < len(line):
             self.cursor_col += 1
@@ -216,24 +267,36 @@ class TextBuffer:
             self.cursor_col = 0
 
     def move_home(self) -> None:
+        """Move cursor to the start of the current line."""
         self.cursor_col = 0
 
     def move_end(self) -> None:
+        """Move cursor to the end of the current line."""
         self.cursor_col = len(self._current_line())
 
     def move_up(self) -> None:
+        """Move cursor to the previous line (multiline mode only)."""
         if not self.multiline or self.cursor_row == 0:
             return
         self.cursor_row -= 1
         self.cursor_col = min(self.cursor_col, len(self._current_line()))
 
     def move_down(self) -> None:
+        """Move cursor to the next line (multiline mode only)."""
         if not self.multiline or self.cursor_row >= len(self._lines) - 1:
             return
         self.cursor_row += 1
         self.cursor_col = min(self.cursor_col, len(self._current_line()))
 
+    ################################################################@##########
+    # PUBLIC API: Key Handling
+    ################################################################@##########
+
     def handle_key(self, key: str) -> bool:
+        """Handle a named key event and perform appropriate buffer operation.
+
+        Returns True if the key was handled, False if unknown.
+        """
         if key == "LEFT_ARROW":
             self.move_left()
             return True
@@ -277,6 +340,18 @@ class TextBuffer:
                 return True
         return False
 
+    ################################################################@##########
+    # INTERNAL: Helper Methods
+    ################################################################@##########
+
+    def _current_line(self) -> str:
+        """Get the line at the current cursor row."""
+        return self._lines[self.cursor_row]
+
+    def _normalize_single_line_text(self, text: str) -> str:
+        """Convert newline variants to a single space for single-line buffers."""
+        return re.sub(r"\r\n|\r|\n", " ", text)
+
     def _is_modifier_combo_key(self, key: str) -> bool:
         """Return True for named key combos like CTRL_ENTER or ALT_UP_ARROW."""
         parts = key.split("_")
@@ -295,9 +370,23 @@ class TextBuffer:
         return False
 
     def _underline_token(self, *, is_double: bool) -> str:
+        """Return the Rich style token for underline mode."""
         return "underline2" if is_double else "underline"
 
+    def _strip_blink_tokens(self, style: str) -> str:
+        """Remove blink-related tokens from a style string."""
+        return " ".join(
+            token
+            for token in style.split()
+            if token not in {"blink", "slow_blink", "rapid_blink"}
+        )
+
+    ################################################################@##########
+    # INTERNAL: Viewport Management (Horizontal Scrolling)
+    ################################################################@##########
+
     def _ensure_cursor_visible(self, content_width: int, visible_text_length: int) -> None:
+        """Adjust viewport scroll to keep cursor visible within content width."""
         if content_width <= 0:
             self._scroll_col = 0
             return
@@ -306,12 +395,9 @@ class TextBuffer:
 
         # Iteratively solve with dynamic indicator widths.
         for _ in range(4):
-            left_hidden = self._scroll_col > 0
-            available = content_width - (1 if left_hidden else 0)
-            right_hidden = (self._scroll_col + available) < visible_text_length
-            if right_hidden:
-                available -= 1
-            available = max(1, available)
+            _, _, _, _, available = self._resolve_viewport_window(
+                content_width, visible_text_length
+            )
 
             if self.cursor_col < self._scroll_col:
                 self._scroll_col = self.cursor_col
@@ -320,6 +406,30 @@ class TextBuffer:
                 self._scroll_col = self.cursor_col - available + 1
                 continue
             break
+
+    def _resolve_viewport_window(
+        self,
+        width: int,
+        visible_text_length: int,
+    ) -> tuple[int, int, bool, bool, int]:
+        """Compute viewport metrics: (start, end, left_hidden, right_hidden, available_width).
+
+        Used to determine which portion of text is visible and where scroll indicators appear.
+        """
+        left_hidden = self._scroll_col > 0
+        available = width - (1 if left_hidden else 0)
+        right_hidden = (self._scroll_col + available) < visible_text_length
+        if right_hidden:
+            available -= 1
+        available = max(1, available)
+
+        start = self._scroll_col
+        end = min(visible_text_length, start + available)
+        return start, end, left_hidden, right_hidden, available
+
+    ################################################################@##########
+    # INTERNAL: Rendering
+    ################################################################@##########
 
     def _render_line_with_viewport(
         self,
@@ -331,9 +441,18 @@ class TextBuffer:
         width: int,
         prefix: Text | None = None,
     ) -> Text:
+        """Render a line with per-character horizontal scrolling and viewport indicators.
+
+        Used in TextArea scroll mode (wrap=False) to show < / > when text extends beyond width.
+        """
         line = Text()
         if prefix is not None:
             line.append_text(prefix)
+
+        indicator_style = (
+            f"reverse {self._strip_blink_tokens(styles.input_style)} "
+            f"{self._strip_blink_tokens(styles.caret_style)}"
+        ).strip()
 
         if not show_caret or cursor_col is None:
             content = value
@@ -343,8 +462,7 @@ class TextBuffer:
 
             content = content[: max(0, width - 1)]
             line.append(content, style=styles.input_style)
-            line.append(">", style=f"reverse {styles.input_style} {styles.caret_style}".strip()
-            )
+            line.append(">", style=indicator_style)
             return line
 
         mode = styles.caret_mode.lower()
@@ -357,31 +475,24 @@ class TextBuffer:
         visible_length = len(text_for_window)
         self._ensure_cursor_visible(width, visible_length)
 
-        left_hidden = self._scroll_col > 0
-        available = width - (1 if left_hidden else 0)
-        right_hidden = (self._scroll_col + available) < visible_length
-        if right_hidden:
-            available -= 1
-        available = max(1, available)
-
+        start, end, left_hidden, right_hidden, available = self._resolve_viewport_window(
+            width, visible_length
+        )
         if cursor_col < self._scroll_col:
             self._scroll_col = cursor_col
+            start, end, left_hidden, right_hidden, available = self._resolve_viewport_window(
+                width, visible_length
+            )
         elif cursor_col >= self._scroll_col + available:
             self._scroll_col = cursor_col - available + 1
+            start, end, left_hidden, right_hidden, available = self._resolve_viewport_window(
+                width, visible_length
+            )
 
-        left_hidden = self._scroll_col > 0
-        available = width - (1 if left_hidden else 0)
-        right_hidden = (self._scroll_col + available) < visible_length
-        if right_hidden:
-            available -= 1
-        available = max(1, available)
-
-        start = self._scroll_col
-        end = min(visible_length, start + available)
         segment = text_for_window[start:end]
 
         if left_hidden:
-            line.append("<", style=f"reverse {styles.input_style} {styles.caret_style}".strip())
+            line.append("<", style=indicator_style)
 
         cursor_in_segment = start <= cursor_col < end
         if not cursor_in_segment:
@@ -407,8 +518,7 @@ class TextBuffer:
             line.append(segment[relative + 1 :], style=styles.input_style)
 
         if right_hidden:
-            line.append(">", style=f"reverse {styles.input_style} {styles.caret_style}".strip()
-            )
+            line.append(">", style=indicator_style)
 
         return line
 
@@ -421,6 +531,10 @@ class TextBuffer:
         styles: TextBufferStyle,
         prefix: Text | None = None,
     ) -> Text:
+        """Render a line with caret at a specific position (no viewport scrolling).
+
+        Used in TextArea wrap mode (wrap=True) and in inline static rendering.
+        """
         line = Text()
         if prefix is not None:
             line.append_text(prefix)
@@ -483,6 +597,11 @@ class TextBuffer:
         mask_text: bool = False,
         content_width: int | None = None,
     ) -> Text | Table:
+        """Render the buffer as a renderable Text or Table.
+
+        For single-line buffers: returns Text (or Text with viewport if content_width set).
+        For multiline buffers: returns a Table with each line as a row.
+        """
         styles = styles or TextBufferStyle()
         prefix_text: Text | None
         if prefix is None:

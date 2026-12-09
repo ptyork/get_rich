@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Any, TypedDict, cast
+from typing import Any, cast
 
-from .base_styles import BaseStyles, _BaseStyles
-from .text_styles import TextEditingStyles, _TextEditingStyles
+from ..base_styles import BaseStyles, _BaseStyles
+from ..text_styles import TextEditingStyles, _TextEditingStyles
 
 
 class InputStyles(TextEditingStyles, BaseStyles, total=False):
@@ -16,6 +16,9 @@ class InputStyles(TextEditingStyles, BaseStyles, total=False):
     prompt_style: str
     """Style for prompt text."""
 
+    prompt_char: str
+    """Prompt marker/suffix rendered after the prompt text."""
+
     prompt_char_style: str
     """Style for prompt character/suffix text."""
 
@@ -25,6 +28,7 @@ class _InputStyles(_TextEditingStyles, _BaseStyles):
     show_border: bool = False
     error_mode: str = "below"
     prompt_style: str = "bold"
+    prompt_char: str = "> "
     prompt_char_style: str = "bold"
 
 

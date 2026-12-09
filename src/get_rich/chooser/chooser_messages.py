@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Any, TypedDict, cast
+from typing import Any, cast
+
+from ..base_messages import BaseMessages, _BaseMessages
 
 
-class ChooserMessages(TypedDict, total=False):
+class ChooserMessages(BaseMessages, total=False):
     """Message strings that users can provide to override defaults.
 
     All fields are optional - users only specify what they want to customize.
@@ -36,7 +38,7 @@ class ChooserMessages(TypedDict, total=False):
 
 
 @dataclass
-class _ChooserMessages:
+class _ChooserMessages(_BaseMessages):
     nav_instructions: str = "↑↓ Navigate"
     confirm_instructions: str = "Enter Confirm"
     footer_separator: str = " • "

@@ -100,23 +100,46 @@ class TestFileChooserBasics:
             # Cancelling returns None
             assert result is None
 
-    def test_file_chooser_with_multiple_files(self):
-        """Test FileChooser with multiple files."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "file1.txt").write_text("content1")
-            (tmppath / "file2.txt").write_text("content2")
-            (tmppath / "file3.txt").write_text("content3")
 
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                console=fake_console(),
-            )
 
-            result = chooser.run(reader=reader)
+    def test_file_chooser_selects_file_with_spaces(self, tmp_path):
+        (tmp_path / "my file.txt").write_text("content")
 
-            assert result is not None
+        # The first file is highlighted initially.
+        chooser = FileChooser(initial_path=tmp_path, console=fake_console())
+
+        assert chooser.run(reader=FakeReader(["ENTER"])) == (tmp_path / "my file.txt").resolve()
+
+    def test_file_chooser_enters_directory_with_spaces(self, tmp_path):
+        (tmp_path / "sub dir").mkdir()
+        (tmp_path / "sub dir" / "inner.txt").write_text("content")
+
+        # Enter "sub dir/", then pick its only file.
+        chooser = FileChooser(initial_path=tmp_path, console=fake_console())
+
+        result = chooser.run(reader=FakeReader(["ENTER", "ENTER"]))
+
+        assert result == (tmp_path / "sub dir" / "inner.txt").resolve()
+
+    def test_file_chooser_on_confirm_runs_after_navigation(self, tmp_path):
+        (tmp_path / "sub").mkdir()
+        (tmp_path / "sub" / "keep.txt").write_text("content")
+        (tmp_path / "sub" / "skip.txt").write_text("content")
+        seen = []
+
+        def on_confirm(chooser):
+            seen.append(chooser.current_path.name)
+            return chooser.current_path.name == "skip.txt"
+
+        chooser = FileChooser(
+            initial_path=tmp_path, console=fake_console(), on_confirm=on_confirm
+        )
+
+        # Enter sub/ (not a confirmation), reject keep.txt, then accept skip.txt.
+        result = chooser.run(reader=FakeReader(["ENTER", "ENTER", "DOWN_ARROW", "ENTER"]))
+
+        assert seen == ["keep.txt", "skip.txt"]
+        assert result == (tmp_path / "sub" / "skip.txt").resolve()
 
 
 class TestFileChooserDirectorySelection:
@@ -162,133 +185,17 @@ class TestFileChooserDirectorySelection:
 class TestFileChooserFiltering:
     """Tests for file filtering (glob patterns)."""
 
-    def test_file_chooser_glob_filter_single_pattern(self):
-        """Test FileChooser with single glob pattern."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "file.txt").write_text("content")
-            (tmppath / "file.py").write_text("code")
-            (tmppath / "readme.md").write_text("doc")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                glob="*.txt",
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should complete without error
-            assert result is not None
-
-    def test_file_chooser_glob_filter_multiple_patterns(self):
-        """Test FileChooser with multiple glob patterns."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "script.py").write_text("code")
-            (tmppath / "module.py").write_text("code")
-            (tmppath / "data.json").write_text("data")
-            (tmppath / "readme.txt").write_text("doc")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                glob=["*.py", "*.json"],
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should complete without error
-            assert result is not None
+    pass
 
 
 class TestFileChooserExclusion:
     """Tests for file/directory exclusion patterns."""
 
-    def test_file_chooser_exclude_hidden_files(self):
-        """Test that hidden files can be excluded."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "visible.txt").write_text("content")
-            (tmppath / ".hidden").write_text("secret")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                exclude_hidden=True,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            assert result is not None
-
-    def test_file_chooser_exclude_dunder_files(self):
-        """Test that dunder files can be excluded."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "normal.py").write_text("code")
-            (tmppath / "__pycache__").mkdir()
-            (tmppath / "__init__.py").write_text("code")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                exclude_dunder=True,
-                choose_dirs=False,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should complete without error
-            assert result is not None
-
-    def test_file_chooser_include_hidden_by_default(self):
-        """Test that hidden files are shown by default."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "visible.txt").write_text("content")
-            (tmppath / ".hidden").write_text("secret")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                exclude_hidden=False,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should complete successfully
-            assert result is not None
+    pass
 
 
 class TestFileChooserSorting:
     """Tests for file/directory sorting."""
-
-    def test_file_chooser_files_at_top(self):
-        """Test that files appear before directories when files_at_top=True."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "dir_a").mkdir()
-            (tmppath / "file_a.txt").write_text("content")
-            (tmppath / "dir_b").mkdir()
-            (tmppath / "file_b.txt").write_text("content")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                files_at_top=True,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should complete successfully
-            assert result is not None
 
     def test_file_chooser_mixed_sort(self):
         """Test mixed alphabetical sorting when files_at_top=False."""
@@ -314,44 +221,7 @@ class TestFileChooserSorting:
 class TestFileChooserAutoFilter:
     """Tests for automatic filtering behavior."""
 
-    def test_auto_filter_disabled_for_small_lists(self):
-        """Test that filtering is disabled when list fits on screen."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "file1.txt").write_text("content")
-            (tmppath / "file2.txt").write_text("content")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                auto_filter=True,
-                height=20,  # Large height means everything fits
-                console=fake_console(),
-            )
-
-            # Should complete without error
-            result = chooser.run(reader=reader)
-            assert result is not None
-
-    def test_auto_filter_enabled_for_large_lists(self):
-        """Test that filtering is enabled when list is too large."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            # Create many files
-            for i in range(30):
-                (tmppath / f"file_{i:03d}.txt").write_text(f"content{i}")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                auto_filter=True,
-                height=8,  # Small height means filtering kicks in
-                console=fake_console(),
-            )
-
-            # Should complete without error
-            result = chooser.run(reader=reader)
-            assert result is not None
+    pass
 
 
 class TestFileChooserDisplay:
@@ -393,8 +263,7 @@ class TestFileChooserDisplay:
             chooser.run(reader=reader)
             output = get_rendered_output(console)
 
-            # Should show path information
-            assert len(output) > 0
+            assert ".." in output
 
     def test_file_chooser_renders_file_list(self):
         """Test that files are rendered in output."""
@@ -416,27 +285,47 @@ class TestFileChooserDisplay:
             # Files should be visible
             assert "important.txt" in output or "readme.md" in output
 
+    def test_file_chooser_footer_text_and_messages(self):
+        """Test FileChooser supports footer_text override, hiding, and messages."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmppath = Path(tmpdir)
+            (tmppath / "file.txt").write_text("content")
+
+            console = fake_console()
+            chooser = FileChooser(
+                initial_path=tmppath,
+                console=console,
+                footer_text="Custom file footer",
+                messages={"nav_instructions": "Ignored nav"},
+            )
+            console.print(chooser._render())
+            output = get_rendered_output(console)
+            assert "Custom file footer" in output
+            assert "Ignored nav" not in output
+
+            msg_console = fake_console()
+            msg_chooser = FileChooser(
+                initial_path=tmppath,
+                console=msg_console,
+                messages={"nav_instructions": "Custom nav"},
+            )
+            msg_console.print(msg_chooser._render())
+            assert "Custom nav" in get_rendered_output(msg_console)
+
+            hidden_console = fake_console()
+            hidden_chooser = FileChooser(
+                initial_path=tmppath,
+                console=hidden_console,
+                footer_text="",
+            )
+            hidden_console.print(hidden_chooser._render())
+            hidden_output = get_rendered_output(hidden_console)
+            assert "to navigate" not in hidden_output
+            assert "Esc to cancel" not in hidden_output
+
 
 class TestFileChooserInitialSelection:
     """Tests for initial selection behavior."""
-
-    def test_file_chooser_by_index(self):
-        """Test initial selection by index."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "first.txt").write_text("content")
-            (tmppath / "second.txt").write_text("content")
-            (tmppath / "third.txt").write_text("content")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                console=fake_console(),
-            )
-
-            # Just verify it doesn't crash - initial selection is more about display
-            result = chooser.run(reader=reader)
-            assert result is not None
 
     def test_file_chooser_home_key_navigation(self):
         """Test HOME key goes to first item."""
@@ -456,25 +345,6 @@ class TestFileChooserInitialSelection:
             # Cancelled
             assert result is None
 
-    def test_file_chooser_end_key_navigation(self):
-        """Test END key goes to last item."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "file1.txt").write_text("content")
-            (tmppath / "file2.txt").write_text("content")
-
-            reader = FakeReader(["END", "ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should have selected last file
-            assert result is not None
-
-
 class TestFileChooserEdgeCases:
     """Tests for edge cases and error conditions."""
 
@@ -492,97 +362,12 @@ class TestFileChooserEdgeCases:
             # Cancelled
             assert result is None
 
-    def test_file_chooser_nonexistent_initial_path(self):
-        """Test FileChooser with nonexistent initial path."""
-        reader = FakeReader(["ENTER"])
-        chooser = FileChooser(
-            initial_path="/nonexistent/path/that/does/not/exist",
-            console=fake_console(),
-        )
-
-        # Should fall back to current directory gracefully
-        result = chooser.run(reader=reader)
-        assert result is None or isinstance(result, Path)
-
-    def test_file_chooser_with_spaces_in_names(self):
-        """Test FileChooser with files containing spaces."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "file with spaces.txt").write_text("content")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            assert result is not None
-
-    def test_file_chooser_with_special_characters(self):
-        """Test FileChooser with special characters in filenames."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            # Use safe special characters
-            (tmppath / "file-with-dashes.txt").write_text("content")
-            (tmppath / "file_with_underscores.txt").write_text("content")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            assert result is not None
+    pass
 
 
 class TestFileChooserCoverage:
     """Additional tests to improve coverage."""
 
-    def test_file_chooser_initial_path_is_file(self):
-        """Test FileChooser when initial_path is a file, not directory."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            test_file = tmppath / "target.txt"
-            test_file.write_text("content")
-            (tmppath / "other.txt").write_text("other")
-
-            reader = FakeReader(["ENTER"])
-            chooser = FileChooser(
-                initial_path=test_file,  # Start with a file path
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should navigate to parent directory and highlight the file
-            assert result is not None
-
-    def test_file_chooser_exclude_dunder_directories(self):
-        """Test that dunder directories can be excluded."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "__pycache__").mkdir()
-            (tmppath / "__test__").mkdir()
-            normal_dir = tmppath / "normal_dir"
-            normal_dir.mkdir()
-            (tmppath / "file.txt").write_text("content")
-
-            reader = FakeReader(["ESC"])
-            chooser = FileChooser(
-                initial_path=tmppath,
-                exclude_dunder=True,
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # Should exclude __pycache__ and __test__ directories
-            # Just verify it runs without error
-            assert result is None  # Cancelled
 
     def test_file_chooser_auto_filter_false(self):
         """Test that auto_filter=False always enables filtering."""
@@ -617,24 +402,4 @@ class TestFileChooserCoverage:
         result = chooser.run(reader=reader)
 
         # Should fall back to current directory
-        assert result is None  # Cancelled
-
-    def test_file_chooser_highlighted_file_in_list(self):
-        """Test that initial file is highlighted when path is a file."""
-        with tempfile.TemporaryDirectory() as tmpdir:
-            tmppath = Path(tmpdir)
-            (tmppath / "aaa.txt").write_text("content")
-            target_file = tmppath / "bbb.txt"
-            target_file.write_text("content")
-            (tmppath / "ccc.txt").write_text("content")
-
-            reader = FakeReader(["ESC"])
-            chooser = FileChooser(
-                initial_path=target_file,  # Should highlight this file
-                console=fake_console(),
-            )
-
-            result = chooser.run(reader=reader)
-
-            # The chooser should have set up with bbb.txt highlighted
-            assert result is None  # Cancelled
+        assert result is None

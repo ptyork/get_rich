@@ -199,7 +199,7 @@ def test_on_change_called_for_cursor_and_text_changes():
 
 
 def test_transient_is_passed_to_live(monkeypatch):
-    from get_rich import input_control as input_control_module
+    from get_rich import base_control as base_control_module
 
     seen = {"transient": None}
 
@@ -219,7 +219,7 @@ def test_transient_is_passed_to_live(monkeypatch):
         def refresh(self):
             return None
 
-    monkeypatch.setattr(input_control_module, "Live", DummyLive)
+    monkeypatch.setattr(base_control_module, "Live", DummyLive)
 
     reader = FakeReader(["ENTER"])
     control = Input(prompt="Transient", transient=False, console=fake_console())
@@ -247,7 +247,7 @@ def test_non_transient_keeps_only_final_accepted_render():
     output = sio.getvalue()
 
     assert result == "localhost."
-    assert "Host: localhost." in output
+    assert "Host> localhost." in output
     assert "|" not in output
 
 
@@ -260,6 +260,20 @@ def test_cancel_ignored_when_not_transient():
     assert result == "hi"
 
 
+def test_base_overlay_messages_are_merged_from_input_messages():
+    control = Input(
+        prompt="Host",
+        messages={
+            "error_title": "Validation Error",
+            "error_subtitle": "Fix value and retry",
+        },
+        console=fake_console(),
+    )
+
+    assert control.base_messages.error_title == "Validation Error"
+    assert control.base_messages.error_subtitle == "Fix value and retry"
+
+
 def test_accepted_render_has_no_caret():
     control = Input(prompt="Name", default_value="hello", console=fake_console())
     control._show_caret = False
@@ -267,7 +281,7 @@ def test_accepted_render_has_no_caret():
     line = control._render_input_line()
 
     assert "|" not in line.plain
-    assert line.plain == "Name: hello"
+    assert line.plain == "Name> hello"
 
 
 def test_mask_text_hides_value_in_rendered_line():
@@ -282,7 +296,7 @@ def test_mask_text_hides_value_in_rendered_line():
     line = control._render_input_line()
 
     assert "secret" not in line.plain
-    assert line.plain.startswith("Password: ******")
+    assert line.plain.startswith("Password> ******")
 
 
 def test_mask_text_still_returns_real_value():
@@ -322,7 +336,7 @@ def test_block_caret_inverts_character_when_covering_text():
 
     line = control._render_input_line()
 
-    assert line.plain == "Name: abc"
+    assert line.plain == "Name> abc"
     styles = [line.style]
     styles.extend(span.style for span in line.spans)
     assert any("reverse" in (style or "") for style in styles)
@@ -356,7 +370,7 @@ def test_underline_caret_underlines_character_when_covering_text():
 
     line = control._render_input_line()
 
-    assert line.plain == "Name: abc"
+    assert line.plain == "Name> abc"
     styles = [line.style]
     styles.extend(span.style for span in line.spans)
     assert any("underline" in (style or "") for style in styles)

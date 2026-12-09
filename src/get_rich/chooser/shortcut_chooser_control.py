@@ -2,43 +2,48 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterable, Sequence
 
-from rich.console import Console
-from rich.table import Table
+from rich.console import Console, RenderableType
 from rich.text import Text
 
 from .chooser_control import Chooser
-from .chooser_styles import ChooserStyles
 from .chooser_messages import ChooserMessages
+from .chooser_styles import ChooserStyles
 
 
 class ShortcutChooser(Chooser):
     """A chooser that allows selection via keyboard shortcuts (letters/numbers)."""
 
+    ################################################################@##########
+    # INIT: __init__
+    ################################################################@##########
     def __init__(
         self,
         *,
         choices: Iterable[str],
-        title_text: str = "",
-        header_text: str = "",
-        height: int | None = None,
-        max_height: int | None = None,
-        width: int | None = None,
-        selected_index: int | None = None,
-        selected_value: str | None = None,
-        keybindings: dict[str, Sequence[str]] | None = None,
-        wrap_navigation: bool = True,
-        styles: ChooserStyles | dict[str, Any] | None = None,
-        messages: ChooserMessages | dict[str, Any] | None = None,
         shortcut_keys: Sequence[str] | None = None,
         no_confirm: bool = False,
         show_shortcuts: bool = True,
         strict_mode: bool = False,
+        # enable_filtering is managed internally by ShortcutChooser
+        selected_index: int | None = None,
+        selected_value: str | None = None,
+        wrap_navigation: bool = True,
+        messages: ChooserMessages | dict[str, Any] | None = None,
         console: Console | None = None,
+        title_text: str | Text | None = None,
+        header_text: str | Text | None = None,
+        # footer_text is N/A for choosers
+        height: int | None = None,
+        max_height: int | None = None,
+        width: int | None = None,
         transient: bool = True,
+        keybindings: dict[str, Sequence[str]] | None = None,
+        styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["ShortcutChooser"], None] | None = None,
         after_run: Callable[["ShortcutChooser"], None] | None = None,
         on_change: Callable[["ShortcutChooser"], None] | None = None,
         on_key: Callable[[str, "ShortcutChooser"], str | None] | None = None,
+        # on_confirm is managed internally by ShortcutChooser
         should_exit: Callable[["ShortcutChooser"], bool] | None = None,
     ) -> None:
         """
@@ -113,18 +118,21 @@ class ShortcutChooser(Chooser):
             if self.show_shortcuts:
                 self.all_choices[i].shortcut_key = key
 
-    def _render_footer(
-        self, table: Table, display_choices: list[Chooser.Choice]
-    ) -> None:
-        """Render selection and navigation instructions."""
-        footer_parts = [self.messages.nav_instructions]
-        self._frame_render_footer_row(
-            table,
-            footer_parts=footer_parts,
+    ################################################################@##########
+    # OVERRIDE: _get_footer_renderable
+    ################################################################@##########
+    def _get_footer_renderable(self) -> RenderableType | None:
+        """Show only navigation guidance for shortcut mode."""
+        if self.footer_text is not None:
+            return super()._get_footer_renderable()
+        return self._build_footer_text(
+            footer_parts=[self.messages.nav_instructions],
             footer_separator=self.messages.footer_separator,
-            footer_style=self.styles.footer_style,
         )
 
+    ################################################################@##########
+    # OVERRIDE: _render_choice_row
+    ################################################################@##########
     def _render_choice_row(self, choice: Chooser.Choice) -> tuple[Text, str]:
         """Render choice with shortcut prefix if present."""
         if choice.shortcut_key:
@@ -143,6 +151,9 @@ class ShortcutChooser(Chooser):
         else:
             return Text(f"  {choice_text}"), self.styles.body_style
 
+    ################################################################@##########
+    # OVERRIDE: _handle_other_key
+    ################################################################@##########
     def _handle_other_key(self, key: str) -> bool:
         """Handle shortcut keys for direct selection."""
         if key in self.shortcut_key_to_index:

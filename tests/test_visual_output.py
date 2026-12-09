@@ -9,6 +9,7 @@ These tests use Rich's Console with StringIO to capture rendered output and veri
 """
 
 from io import StringIO
+import re
 
 from rich.console import Console
 
@@ -38,6 +39,7 @@ def fake_console(width=80, height=24) -> Console:
     return Console(
         file=StringIO(),
         force_terminal=True,
+        legacy_windows=False,
         color_system=None,
         width=width,
         height=height,
@@ -47,6 +49,11 @@ def fake_console(width=80, height=24) -> Console:
 def get_rendered_output(console: Console) -> str:
     """Extract the rendered output from a console."""
     return console.file.getvalue()
+
+
+def strip_ansi(text: str) -> str:
+    """Remove ANSI escape sequences from captured terminal output."""
+    return re.sub(r"\x1b\[[0-9;?]*[ -/]*[@-~]", "", text)
 
 
 def count_rendered_lines(output: str) -> int:
@@ -291,6 +298,37 @@ class TestWidthConstraints:
         # Should render successfully
         assert len(output) > 0
         assert "Option A" in output
+
+    def test_width_none_auto_sizes_but_zero_expands(self):
+        """Test that width=None auto-sizes while width=0 expands to console width."""
+        auto_console = fake_console(width=40, height=24)
+        expand_console = fake_console(width=40, height=24)
+        reader = FakeReader(["ENTER"])
+
+        auto = Chooser(
+            choices=["a", "b"],
+            width=None,
+            messages={"nav_instructions": "", "confirm_instructions": ""},
+            console=auto_console,
+        )
+        expand = Chooser(
+            choices=["a", "b"],
+            width=0,
+            messages={"nav_instructions": "", "confirm_instructions": ""},
+            console=expand_console,
+        )
+
+        auto.run(reader=reader)
+        expand.run(reader=FakeReader(["ENTER"]))
+
+        auto_lines = strip_ansi(get_rendered_output(auto_console)).rstrip("\n").split("\n")
+        expand_lines = strip_ansi(get_rendered_output(expand_console)).rstrip("\n").split("\n")
+
+        auto_top_width = len(auto_lines[0])
+        expand_top_width = len(expand_lines[0])
+
+        assert auto_top_width < expand_top_width
+        assert expand_top_width == 40
 
 
 class TestMultiChooserVisuals:

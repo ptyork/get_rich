@@ -1,0 +1,92 @@
+nav:
+  - Overview:
+    - index.md
+  - Reference:
+    - references/index.md
+    - references/controls.md
+    - references/dialog.md
+    - references/styles.md
+    - references/messages.md
+    - references/keys.md
+  - Changelog: changelog.md
+
+site_name: get-rich - Interactive terminal prompts built on Rich
+site_url: https://ptyork.github.io/get_rich/
+repo_url: https://github.com/ptyork/get_rich/
+watch:
+  - src
+  - docs
+  - README.md
+  - CHANGELOG.md
+
+markdown_extensions: 
+  - admonition
+  - attr_list
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - toc:
+      toc_depth: 2
+
+plugins: 
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_signature: true
+            separate_signature: true
+            show_signature_annotations: true
+            show_root_heading: true
+            show_object_full_path: false
+            members_order: source
+            docstring_options:
+              returns_named_value: false
+
+theme:
+  name: material
+  icon:
+    logo: material/console
+  features:
+    - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.expand
+    - navigation.path
+    - navigation.indexes
+    - navigation.instant
+    - navigation.instant.prefetch
+    - navigation.tracking
+    - toc.integrate
+    - toc.follow
+    - content.code.copy
+    - content.code.annotate
+
+  palette:
+  
+    # Palette toggle for automatic mode
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+
+    # Palette toggle for light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default 
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+
+    # Palette toggle for dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference

@@ -6,39 +6,56 @@ from typing import Iterable, Any, Sequence, Callable
 from rich.text import Text
 
 from .chooser_control import Chooser
-from .key_reader import KeyReader
 
 
 class MultiChooser(Chooser):
     """A chooser that allows selecting multiple items with checkboxes."""
 
+    ################################################################@##########
+    # INIT: __init__
+    ################################################################@##########
     def __init__(
         self,
         *,
         choices: Iterable[str],
         min_selected: int | None = None,
         max_selected: int | None = None,
-        title_text: str = "",
-        header_text: str = "",
+        selected_indices: list[int] | None = None,
+        selected_values: list[str] | None = None,
+        # enable_filtering is managed internally by MultiChooser
+        # selected_index is replaced by selected_indices
+        # selected_value is replaced by selected_values
+        wrap_navigation: bool = True,
+        messages: dict[str, Any] | None = None,
+        console: Any = None,
+        title_text: str | Text | None = None,
+        header_text: str | Text | None = None,
+        # footer_text is N/A for choosers
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
-        selected_indices: list[int] | None = None,
-        selected_values: list[str] | None = None,
-        wrap_navigation: bool = True,
-        styles: dict[str, Any] | None = None,
-        messages: dict[str, Any] | None = None,
-        console: Any = None,
         transient: bool = True,
         keybindings: dict[str, Sequence[str]] | None = None,
-        before_run: Callable[[], None] | None = None,
+        styles: dict[str, Any] | None = None,
+        before_run: Callable[["MultiChooser"], None] | None = None,
         after_run: Callable[["MultiChooser"], None] | None = None,
         on_change: Callable[["MultiChooser"], None] | None = None,
         on_key: Callable[[str, "MultiChooser"], str | None] | None = None,
-        on_confirm: Callable[[list[str], list[int]], bool] | None = None,
+        on_confirm: Callable[["MultiChooser"], bool] | None = None,
         should_exit: Callable[["MultiChooser"], bool] | None = None,
     ) -> None:
-        """Initialize a MultiChooser."""
+        """Initialize a MultiChooser.
+
+        Args:
+            min_selected (int | None):
+                Minimum number of selected items required to confirm.
+            max_selected (int | None):
+                Maximum number of selected items allowed to confirm.
+            selected_indices (list[int] | None):
+                Pre-selected choice indices.
+            selected_values (list[str] | None):
+                Pre-selected choice values.
+        """
         super().__init__(
             choices=choices,
             title_text=title_text,
@@ -72,19 +89,43 @@ class MultiChooser(Chooser):
         self.max_selected = max_selected
         self.result: tuple[list[str], list[int]] | tuple[None, None] = (None, None)
 
-    def _selected_count(self):
+    ################################################################@##########
+    # INTERNAL: _selected_count
+    ################################################################@##########
+    def _selected_count(self) -> int:
         return sum(1 for choice in self.all_choices if choice.is_selected)
 
+    ################################################################@##########
+    # PROPERTY: value
+    ################################################################@##########
+    @property
+    def value(self) -> object:
+        values: list[str] = []
+        indices: list[int] = []
+        for choice in self.all_choices:
+            if choice.is_selected:
+                values.append(str(choice.value))
+                indices.append(choice.index)
+        return (values, indices)
+
+    ################################################################@##########
+    # OVERRIDE: _handle_other_key
+    ################################################################@##########
     def _handle_other_key(self, key: str) -> str | None:
         """Handle select key to toggle selection of current item."""
         if key in self.keybindings.get("select", []):
             choice = self.highlighted_choice
+            if choice is None:
+                return None
             choice.is_selected = not choice.is_selected
             if self.on_change:
                 self.on_change(self)
             return None
         return super()._handle_other_key(key)
 
+    ################################################################@##########
+    # OVERRIDE: _render_choice_row
+    ################################################################@##########
     def _render_choice_row(self, choice: Chooser.Choice) -> tuple[Text, str]:
         """Render choice row with caret, checkbox, and full-row highlighting."""
         checkbox = (
@@ -105,6 +146,9 @@ class MultiChooser(Chooser):
             choice_text = Text.from_markup(f"  {checkbox} {choice.value.markup}")
             return choice_text, self.styles.body_style
 
+    ################################################################@##########
+    # OVERRIDE: _validate_selection
+    ################################################################@##########
     def _validate_selection(self) -> str | None:
         """Validate that selected count meets constraints."""
         count = self._selected_count()
@@ -126,52 +170,8 @@ class MultiChooser(Chooser):
 
         return None
 
-    def run(
-        self, *, reader: KeyReader | None = None
-    ) -> tuple[list[str], list[int]] | tuple[None, None]:
-        """Run the chooser and return selected values and indices."""
-        if self.before_run:
-            self.before_run(self)
-
-        self._prepare_choices()
-        with reader or self._get_reader() as key_reader:
-            while True:
-                confirmed = self._choose(key_reader)
-
-                if not confirmed:
-                    self.result = (None, None)
-                    break
-
-                # Validate selection
-                error = self._validate_selection()
-                if error:
-                    self._error_message = error
-                    continue
-
-                # Call confirmation hook if present
-                if self.on_confirm:
-                    if not self.on_confirm(self):
-                        # Hook wants to continue
-                        self._prepare_choices()
-                        continue
-
-                # All good - collect selected items
-                values = []
-                indices = []
-                for choice in self.all_choices:
-                    if choice.is_selected:
-                        values.append(str(choice.value))
-                        indices.append(choice.index)
-
-                # Set result
-                if not values:
-                    self.result = (None, None)
-                else:
-                    self.result = (values, indices)
-                break
-
-        if self.after_run:
-            self.after_run(self)
-
-        # Return the result
-        return self.result  # type: ignore[return-value]
+    ################################################################@##########
+    # OVERRIDE: _set_confirmed_result
+    ################################################################@##########
+    def _set_confirmed_result(self) -> None:
+        self.result = self.value

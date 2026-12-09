@@ -65,8 +65,8 @@ def test_multi_chooser_toggle_selection():
     values, indices = chooser.run(reader=reader)
 
     # Selected then deselected
-    assert indices is None
-    assert values is None
+    assert values == []
+    assert indices == []
 
 
 def test_multi_chooser_select_with_navigation():
@@ -93,15 +93,19 @@ def test_multi_chooser_cancel_returns_none():
     assert indices is None
 
 
-def test_multi_chooser_empty_selection_returns_none():
-    """Test that confirming with no selection returns None."""
+def test_multi_chooser_empty_selection_returns_empty_lists():
+    """Confirming with nothing checked returns empty lists, not the cancel value."""
     reader = FakeReader(["ENTER"])
     chooser = MultiChooser(choices=["a", "b", "c"], console=fake_console())
 
-    values, indices = chooser.run(reader=reader)
+    assert chooser.run(reader=reader) == ([], [])
 
-    assert values is None
-    assert indices is None
+
+def test_multi_chooser_space_with_no_choices_is_ignored():
+    reader = FakeReader(["SPACE", "ENTER"])
+    chooser = MultiChooser(choices=[], console=fake_console())
+
+    assert chooser.run(reader=reader) == ([], [])
 
 
 # ============================================================================
@@ -397,7 +401,7 @@ def test_multi_chooser_on_confirm_hook():
 
 def test_multi_chooser_uses_default_styles():
     """Test that MultiChooser applies default styles including checkboxes."""
-    from get_rich.chooser_styles import _merge_styles
+    from get_rich.chooser.chooser_styles import _merge_styles
 
     chooser = MultiChooser(choices=["a", "b"], console=fake_console())
     defaults = _merge_styles()

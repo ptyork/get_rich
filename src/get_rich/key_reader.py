@@ -197,12 +197,38 @@ class _PosixKeyReader:
         attrs = termios.tcgetattr(self.fd)
         attrs[0] &= ~(termios.ICRNL | termios.INLCR)
         termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
+        # Enable bracketed paste mode so pasted blocks can be consumed as text.
+        sys.stdout.write("\x1b[?2004h")
+        sys.stdout.flush()
         return self
 
     def __exit__(self, exc_type, exc, tb) -> bool:
+        # Disable bracketed paste mode on exit.
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()
         if self._old_settings is not None:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
         return False
+
+    def _read_bracketed_paste_payload(self, initial: bytes) -> str:
+        """Read paste payload until bracketed-paste end marker."""
+        end_marker = b"\x1b[201~"
+        payload = bytearray(initial)
+
+        while True:
+            marker_at = payload.find(end_marker)
+            if marker_at != -1:
+                data = bytes(payload[:marker_at])
+                text = data.decode("utf-8", errors="ignore")
+                return text.replace("\r\n", "\n").replace("\r", "\n")
+
+            # Short timeout prevents hanging on malformed sequences.
+            rlist, _, _ = select.select([self.fd], [], [], 0.05)
+            if not rlist:
+                data = bytes(payload)
+                text = data.decode("utf-8", errors="ignore")
+                return text.replace("\r\n", "\n").replace("\r", "\n")
+            payload.extend(os.read(self.fd, 1))
 
     def _decode_control_char_key(self, key: str) -> str | None:
         """Map raw control characters to named key tokens."""
@@ -261,6 +287,8 @@ class _PosixKeyReader:
                     seq.extend(os.read(self.fd, 1))
 
                 seq_bytes = bytes(seq)
+                if seq_bytes.startswith(b"[200~"):
+                    return self._read_bracketed_paste_payload(seq_bytes[len(b"[200~") :])
                 mapped = self._ESC_MAP.get(seq_bytes)
                 if mapped:
                     return mapped

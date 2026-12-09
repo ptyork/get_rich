@@ -1,17 +1,57 @@
 [project]
 name = "get-rich"
 version = "0.1.0"
-description = "Rich-powered terminal controls"
+description = "Interactive terminal prompts for Python, built on Rich: choosers, text input, confirmations and dialogs"
+authors = [{ name = "Paul York", email = "paul@yorkfamily.com" }]
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
+keywords = [
+    "rich",
+    "terminal",
+    "console",
+    "cli",
+    "tui",
+    "prompt",
+    "input",
+    "chooser",
+    "select",
+    "menu",
+    "multiselect",
+    "file-picker",
+    "dialog",
+    "interactive",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Software Development :: User Interfaces",
+    "Topic :: Terminals",
+]
 dependencies = [
-	"docstring-inheritance>=2.3.0",
-	"rich>=14.2.0",
+    "docstring-inheritance>=2.3.0",
+    "rich>=14.2.0",
 ]
 
 [project.scripts]
 get_rich = "get_rich.cli:main"
+
+[project.urls]
+Homepage = "https://ptyork.github.io/get_rich"
+Documentation = "https://ptyork.github.io/get_rich"
+Repository = "https://github.com/ptyork/get_rich"
+Issues = "https://github.com/ptyork/get_rich/issues"
+Changelog = "https://github.com/ptyork/get_rich/blob/main/CHANGELOG.md"
 
 [dependency-groups]
 dev = [
@@ -25,14 +65,17 @@ docs = [
     "mkdocstrings-python>=2.0.0",
 ]
 
+[tool.uv]
+default-groups = ["dev", "docs"]
+
 [tool.hatch.build.targets.sdist]
 include = [
-	"src/get_rich",
+    "src/get_rich",
 ]
 
 [tool.hatch.build.targets.wheel]
 include = [
-	"src/get_rich",
+    "src/get_rich",
 ]
 
 [tool.hatch.build.targets.wheel.sources]
