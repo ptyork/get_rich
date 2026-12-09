@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Mapping
 
 from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from ..base_control import BaseControl
+from ..base_control import BaseControl, _BodyRenderSpace
 from ..text_control_utils import invoke_with_supported_args
 from .confirm_messages import (
     ConfirmMessages,
@@ -17,7 +17,7 @@ from .confirm_messages import (
 from .confirm_styles import ConfirmStyles, _ConfirmStyles, _merge_confirm_styles
 
 
-class Confirm(BaseControl):
+class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
     """A horizontal single-choice prompt control."""
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
@@ -48,7 +48,7 @@ class Confirm(BaseControl):
         # max_height is managed internally by Confirm (always one-row body)
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ConfirmStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Confirm
         before_run: Callable[["Confirm"], None] | None = None,
@@ -110,7 +110,7 @@ class Confirm(BaseControl):
         self.styles: _ConfirmStyles = merged_styles
         self.messages: _ConfirmMessages = _merge_confirm_messages(messages)
 
-        self.result: tuple[str, int] | tuple[None, None] | None = None
+        self.result = (None, None)
 
         self.footer_parts: list[str] = [
             self.messages.nav_instructions,
@@ -130,7 +130,7 @@ class Confirm(BaseControl):
     # PROPERTY: value
     ################################################################@##########
     @property
-    def value(self) -> object:
+    def value(self) -> tuple[str, int] | tuple[None, None]:
         if not self.choices:
             return (None, None)
         return (self.highlighted_choice.plain, self.highlighted_index)
@@ -182,7 +182,7 @@ class Confirm(BaseControl):
     ################################################################@##########
     # OVERRIDE: _render_body
     ################################################################@##########
-    def _render_body(self, body_space) -> Table:
+    def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         table = Table.grid(expand=self.width == 0)
         body_width = None
         if self.width is not None and self.width > 0:

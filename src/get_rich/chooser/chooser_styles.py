@@ -42,6 +42,12 @@ class ChooserStyles(BaseStyles, total=False):
     full_path_style: str
     """Style for displaying full file paths in choices when applicable (FileChooser only)."""
 
+    checkbox_checked: str
+    """Character(s) shown for a checked item (MultiChooser only)."""
+
+    checkbox_unchecked: str
+    """Character(s) shown for an unchecked item (MultiChooser only)."""
+
 @dataclass
 class _ChooserStyles(_BaseStyles):
     error_mode: str = "overlay"

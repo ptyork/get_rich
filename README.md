@@ -27,6 +27,8 @@ presses Enter.
   Ten built-in chooser themes get you started.
 - **Hooks where you need them.** Validate input, veto a confirmation,
   intercept keys or exit early with plain callbacks.
+- **Typed.** Passes `mypy --strict` and ships `py.typed`. `run()` returns the
+  exact type for each control, and hooks are typed to the control they belong to.
 - **Small.** Rich is the only real dependency. No prompt_toolkit, no curses.
 
 Tested on Linux, macOS and Windows with Python 3.10 to 3.14.

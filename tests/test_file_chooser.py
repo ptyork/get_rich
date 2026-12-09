@@ -127,9 +127,10 @@ class TestFileChooserBasics:
         (tmp_path / "sub" / "skip.txt").write_text("content")
         seen = []
 
-        def on_confirm(chooser):
-            seen.append(chooser.current_path.name)
-            return chooser.current_path.name == "skip.txt"
+        def on_confirm(path, chooser):
+            assert path == chooser.current_path
+            seen.append(path.name)
+            return path.name == "skip.txt"
 
         chooser = FileChooser(
             initial_path=tmp_path, console=fake_console(), on_confirm=on_confirm

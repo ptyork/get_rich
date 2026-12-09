@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping, Sequence
 
 from rich.align import Align
 from rich.console import Console, RenderableType
@@ -28,11 +28,13 @@ _SHARED_FRAME_PROPS = (
     "error_mode",
 )
 
+AnyControl = BaseControl[Any]
+
 
 @dataclass(frozen=True)
 class _NamedControl:
     name: str
-    control: BaseControl
+    control: AnyControl
 
 
 class Dialog:
@@ -58,7 +60,7 @@ class Dialog:
         messages: DialogMessages | dict[str, Any] | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, list[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: DialogStyles | dict[str, Any] | None = None,
     ) -> None:
         self.console = console or Console()
@@ -74,7 +76,7 @@ class Dialog:
         self.transient = transient
         self.styles: _DialogStyles = _merge_dialog_styles(styles)
         self.dialog_styles = self.styles  # convenience alias used by existing tests
-        self.result: object = None
+        self.result: dict[str, Any] | None = None
         self._error_message: str | None = None
         self._controls: list[_NamedControl] = []
         self._focused_index = 0
@@ -105,7 +107,7 @@ class Dialog:
     # CONTROL REGISTRATION
     ################################################################@##########
 
-    def add_control(self, name: str, control: BaseControl) -> None:
+    def add_control(self, name: str, control: AnyControl) -> None:
         if not name:
             raise ValueError("Control name must be non-empty")
         if any(nc.name == name for nc in self._controls):
@@ -115,7 +117,7 @@ class Dialog:
         self._controls.append(_NamedControl(name=name, control=control))
         self._sync_active_states()
 
-    def _inject_dialog_frame_styles(self, control: BaseControl) -> None:
+    def _inject_dialog_frame_styles(self, control: AnyControl) -> None:
         try:
             control_defaults = type(control.frame_styles)()
         except Exception:
@@ -163,7 +165,7 @@ class Dialog:
     ################################################################@##########
 
     @property
-    def value(self) -> dict[str, object]:
+    def value(self) -> dict[str, Any]:
         return {nc.name: nc.control.value for nc in self._controls}
 
     ################################################################@##########
@@ -403,7 +405,7 @@ class Dialog:
     # PUBLIC: run
     ################################################################@##########
 
-    def run(self, *, reader: KeyReader | None = None) -> object:
+    def run(self, *, reader: KeyReader | None = None) -> dict[str, Any] | None:
         confirmed = False
         for nc in self._controls:
             nc.control._prepare()

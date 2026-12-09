@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Mapping
 
 from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from ..base_control import BaseControl
+from ..base_control import BaseControl, _BodyRenderSpace
 from ..text_buffer import TextBuffer, TextBufferStyle
 from ..text_control_utils import (
     invoke_with_supported_args,
@@ -21,7 +21,7 @@ ValidatorResult = bool | str | None
 InputValidator = Callable[[str], ValidatorResult] | Callable[[str, "Input"], ValidatorResult]
 
 
-class Input(BaseControl):
+class Input(BaseControl[str | None]):
     """A text input control using Rich Live rendering."""
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
@@ -54,14 +54,14 @@ class Input(BaseControl):
         # max_height is managed internally by Input (always auto-sized)
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: InputStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Input
         before_run: Callable[["Input"], None] | None = None,
         after_run: Callable[["Input"], None] | None = None,
         on_change: Callable[["Input"], None] | None = None,
         on_key: Callable[[str, "Input"], str | None] | None = None,
-        on_confirm: Callable[[str, "Input"], bool] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
         should_exit: Callable[["Input"], bool] | None = None,
     ) -> None:
         """Initialize an Input control.
@@ -178,7 +178,7 @@ class Input(BaseControl):
     ################################################################@##########
     # INTERNAL: _render_input_line
     ################################################################@##########
-    def _render_input_line(self) -> Text:
+    def _render_input_line(self) -> Text | Table:
         prompt = Text()
         prompt.append(self.prompt_text.plain, style=self.styles.prompt_style)
         prompt.append(self.styles.prompt_char, style=self.styles.prompt_char_style)
@@ -215,7 +215,7 @@ class Input(BaseControl):
     ################################################################@##########
     # OVERRIDE: _render_body
     ################################################################@##########
-    def _render_body(self, body_space) -> Table:
+    def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         table = Table.grid(expand=self.width == 0)
         body_width = None
         if self.width is not None and self.width > 0:

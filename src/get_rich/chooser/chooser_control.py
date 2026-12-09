@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence, TypeVar, cast
 
 from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from ..base_control import BaseControl
+from ..base_control import BaseControl, _BodyRenderSpace
 from ..text_buffer import TextBuffer, TextBufferStyle
+from ..text_control_utils import invoke_with_supported_args
 from .chooser_messages import ChooserMessages, _ChooserMessages, _merge_messages
 from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
 
@@ -17,8 +18,22 @@ from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
 #   - Add support for multiple columns (automatic up to specified max_cols)
 #   - Add tabular layouts using Craftable library with column defs and headers
 
+if TYPE_CHECKING:
+    from typing_extensions import Self
+    from typing_extensions import TypeVar as _TypeVarWithDefault
 
-class Chooser(BaseControl):
+    # Chooser's result type; MultiChooser narrows it. The default lets type
+    # checkers treat a plain `Chooser(...)` as `Chooser[tuple[str, int] | ...]`.
+    ChooserResultT = _TypeVarWithDefault(
+        "ChooserResultT",
+        bound=tuple[Any, Any],
+        default=tuple[str, int] | tuple[None, None],
+    )
+else:
+    ChooserResultT = TypeVar("ChooserResultT")
+
+
+class Chooser(BaseControl[ChooserResultT]):
     """A scrollable inline chooser widget using Rich."""
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
@@ -48,7 +63,7 @@ class Chooser(BaseControl):
         def __str__(self) -> str:
             return str(self.value)
 
-        def __eq__(self, other) -> bool:
+        def __eq__(self, other: object) -> bool:
             if isinstance(other, str):
                 return str(self) == other
             if isinstance(other, Chooser.Choice):
@@ -72,15 +87,15 @@ class Chooser(BaseControl):
         max_height: int | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Chooser
-        before_run: Callable[["Chooser"], None] | None = None,
-        after_run: Callable[["Chooser"], None] | None = None,
-        on_change: Callable[["Chooser"], None] | None = None,
-        on_key: Callable[[str, "Chooser"], str | None] | None = None,
-        on_confirm: Callable[["Chooser"], bool] | None = None,
-        should_exit: Callable[["Chooser"], bool] | None = None,
+        before_run: Callable[[Self], None] | None = None,
+        after_run: Callable[[Self], None] | None = None,
+        on_change: Callable[[Self], None] | None = None,
+        on_key: Callable[[str, Self], str | None] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
+        should_exit: Callable[[Self], bool] | None = None,
     ) -> None:
         """
         Initialize a Chooser.
@@ -123,9 +138,8 @@ class Chooser(BaseControl):
         )
 
         self.all_choices: list[Chooser.Choice] = []
-        for i, choice in enumerate(choices):
-            value = Text.from_markup(choice)
-            self.all_choices.append(Chooser.Choice(i, value))
+        for i, choice_text in enumerate(choices):
+            self.all_choices.append(Chooser.Choice(i, Text.from_markup(choice_text)))
 
         self.styles: _ChooserStyles = merged_styles
         self.messages: _ChooserMessages = _merge_messages(messages)
@@ -137,8 +151,7 @@ class Chooser(BaseControl):
 
         self._highlighted_index: int = 0
         self._highlighted_choice: Chooser.Choice | None = None
-        self.on_confirm: Callable[["Chooser"], bool] | None = on_confirm
-        self.result: tuple[str, int] | tuple[None, None] | None = None
+        self.result = cast(ChooserResultT, (None, None))
         self._last_body_height: int = -1
 
         self.wrap_navigation = wrap_navigation
@@ -194,11 +207,11 @@ class Chooser(BaseControl):
     # PROPERTY: value
     ################################################################@##########
     @property
-    def value(self) -> object:
+    def value(self) -> ChooserResultT:
         choice = self.highlighted_choice
         if choice is None:
-            return (None, None)
-        return (str(choice.value), choice.index)
+            return cast(ChooserResultT, (None, None))
+        return cast(ChooserResultT, (str(choice.value), choice.index))
 
     ################################################################@##########
     # VIRTUAL: _get_display_choices
@@ -338,7 +351,7 @@ class Chooser(BaseControl):
     ################################################################@##########
     # OVERRIDE: _render_body
     ################################################################@##########
-    def _render_body(self, body_space) -> Table:
+    def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         display_choices = self._get_display_choices()
 
         if display_choices and self.highlighted_choice in display_choices:
@@ -543,14 +556,10 @@ class Chooser(BaseControl):
         self._prepare_choices()
 
     def _set_confirmed_result(self) -> None:
-        choice = self.highlighted_choice
-        if choice is None:
-            self.result = (None, None)
-        else:
-            self.result = (str(choice.value), choice.index)
+        self.result = self.value
 
     def _cancel(self) -> None:
-        self.result = (None, None)
+        self.result = cast(ChooserResultT, (None, None))
 
     def _confirm(self) -> bool:
         error = self._validate_selection()
@@ -559,7 +568,7 @@ class Chooser(BaseControl):
             return False
 
         if self.on_confirm:
-            if not self.on_confirm(self):
+            if not invoke_with_supported_args(self.on_confirm, *self.value, self):
                 return False
 
         self._error_message = None

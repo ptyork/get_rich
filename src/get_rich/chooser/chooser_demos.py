@@ -107,7 +107,6 @@ def filter_chooser_with_custom_messages() -> None:
     ]
     custom_messages: ChooserMessages = {
         "filter_label": "Type to filter options: ",
-        "items_count": "{count} fruits",
     }
     filter_chooser = Chooser(
         choices=colors,
@@ -262,16 +261,16 @@ def chooser_with_hooks() -> None:
     """Chooser with before_run, after_run, and on_change hooks."""
     counter = {"changes": 0}
 
-    def before(control):
+    def before(control: Chooser) -> None:
         print("[dim]🔔 Chooser is starting...[/]")
 
-    def after(control):
-        val, idx = control.result if control.result else (None, None)
+    def after(control: Chooser) -> None:
+        val, _ = control.result
         print(
             f"[dim]🔔 Chooser finished. Changes: {counter['changes']}, Result: {val}[/]"
         )
 
-    def on_change(control):
+    def on_change(control: Chooser) -> None:
         counter["changes"] += 1
 
     chooser = Chooser(

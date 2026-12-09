@@ -104,6 +104,19 @@ class TextBuffer:
         """Get the full text content as a single joined string."""
         return "\n".join(self._lines)
 
+    @value.setter
+    def value(self, new_value: str) -> None:
+        """Set the full text content (auto-normalizes for single/multiline mode)."""
+        if not self.multiline:
+            lines = [self._normalize_single_line_text(new_value)]
+        else:
+            lines = new_value.split("\n")
+            if not lines:
+                lines = [""]
+        self._lines = lines
+        self.cursor_row = len(self._lines) - 1
+        self.cursor_col = len(self._lines[self.cursor_row])
+
     @property
     def lines(self) -> tuple[str, ...]:
         """Get immutable snapshot of logical lines in the buffer."""
@@ -117,19 +130,6 @@ class TextBuffer:
     def line_length(self, row: int) -> int:
         """Get the length of a specific line (number of characters)."""
         return len(self._lines[row])
-
-    @value.setter
-    def value(self, new_value: str) -> None:
-        """Set the full text content (auto-normalizes for single/multiline mode)."""
-        if not self.multiline:
-            lines = [self._normalize_single_line_text(new_value)]
-        else:
-            lines = new_value.split("\n")
-            if not lines:
-                lines = [""]
-        self._lines = lines
-        self.cursor_row = len(self._lines) - 1
-        self.cursor_col = len(self._lines[self.cursor_row])
 
     @property
     def cursor_position(self) -> int:

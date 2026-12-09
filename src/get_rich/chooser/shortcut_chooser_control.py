@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Any, Callable, Iterable, Sequence
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from rich.console import Console, RenderableType
 from rich.text import Text
@@ -37,13 +37,13 @@ class ShortcutChooser(Chooser):
         max_height: int | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["ShortcutChooser"], None] | None = None,
         after_run: Callable[["ShortcutChooser"], None] | None = None,
         on_change: Callable[["ShortcutChooser"], None] | None = None,
         on_key: Callable[[str, "ShortcutChooser"], str | None] | None = None,
-        # on_confirm is managed internally by ShortcutChooser
+        on_confirm: Callable[..., bool] | None = None,
         should_exit: Callable[["ShortcutChooser"], bool] | None = None,
     ) -> None:
         """
@@ -89,6 +89,7 @@ class ShortcutChooser(Chooser):
             after_run=after_run,
             on_change=on_change,
             on_key=on_key,
+            on_confirm=on_confirm,
             should_exit=should_exit,
         )
 

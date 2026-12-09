@@ -366,13 +366,12 @@ def test_multi_chooser_before_after_run_hooks():
 def test_multi_chooser_on_confirm_hook():
     """Test on_confirm hook controls whether selection is accepted."""
 
-    def on_confirm(control):
-        # Check which items are currently selected
-        current_selected = {c.index for c in control.all_choices if c.is_selected}
+    calls = []
+
+    def on_confirm(values, indices, control):
+        calls.append((values, indices, control))
         # Reject selections without item at index 1
-        if 1 not in current_selected:
-            return False
-        return True
+        return 1 in indices
 
     reader = FakeReader(
         [
@@ -392,6 +391,8 @@ def test_multi_chooser_on_confirm_hook():
     _, indices = chooser.run(reader=reader)
 
     assert set(indices) == {0, 1}
+    assert [c[:2] for c in calls] == [(["a"], [0]), (["a", "b"], [0, 1])]
+    assert calls[0][2] is chooser
 
 
 # ============================================================================

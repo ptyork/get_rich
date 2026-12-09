@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from typing import Iterable, Any, Sequence, Callable
+from typing import Any, Callable, Iterable, Mapping, Sequence
+from rich.console import Console
 from rich.text import Text
 
 from .chooser_control import Chooser
+from .chooser_messages import ChooserMessages
+from .chooser_styles import ChooserStyles
 
 
-class MultiChooser(Chooser):
+class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
     """A chooser that allows selecting multiple items with checkboxes."""
 
     ################################################################@##########
@@ -26,8 +29,8 @@ class MultiChooser(Chooser):
         # selected_index is replaced by selected_indices
         # selected_value is replaced by selected_values
         wrap_navigation: bool = True,
-        messages: dict[str, Any] | None = None,
-        console: Any = None,
+        messages: ChooserMessages | dict[str, Any] | None = None,
+        console: Console | None = None,
         title_text: str | Text | None = None,
         header_text: str | Text | None = None,
         # footer_text is N/A for choosers
@@ -35,13 +38,13 @@ class MultiChooser(Chooser):
         max_height: int | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
-        styles: dict[str, Any] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
+        styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["MultiChooser"], None] | None = None,
         after_run: Callable[["MultiChooser"], None] | None = None,
         on_change: Callable[["MultiChooser"], None] | None = None,
         on_key: Callable[[str, "MultiChooser"], str | None] | None = None,
-        on_confirm: Callable[["MultiChooser"], bool] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
         should_exit: Callable[["MultiChooser"], bool] | None = None,
     ) -> None:
         """Initialize a MultiChooser.
@@ -87,7 +90,7 @@ class MultiChooser(Chooser):
 
         self.min_selected = min_selected
         self.max_selected = max_selected
-        self.result: tuple[list[str], list[int]] | tuple[None, None] = (None, None)
+        self.result = (None, None)
 
     ################################################################@##########
     # INTERNAL: _selected_count
@@ -99,7 +102,7 @@ class MultiChooser(Chooser):
     # PROPERTY: value
     ################################################################@##########
     @property
-    def value(self) -> object:
+    def value(self) -> tuple[list[str], list[int]] | tuple[None, None]:
         values: list[str] = []
         indices: list[int] = []
         for choice in self.all_choices:
@@ -111,16 +114,16 @@ class MultiChooser(Chooser):
     ################################################################@##########
     # OVERRIDE: _handle_other_key
     ################################################################@##########
-    def _handle_other_key(self, key: str) -> str | None:
+    def _handle_other_key(self, key: str) -> bool:
         """Handle select key to toggle selection of current item."""
         if key in self.keybindings.get("select", []):
             choice = self.highlighted_choice
             if choice is None:
-                return None
+                return False
             choice.is_selected = not choice.is_selected
             if self.on_change:
                 self.on_change(self)
-            return None
+            return False
         return super()._handle_other_key(key)
 
     ################################################################@##########

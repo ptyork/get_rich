@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from typing import Callable
 
 from rich.console import Console
 from rich.align import Align
@@ -25,13 +26,14 @@ def _select_from_list(choices: list[str], title_text: str) -> tuple[str | None, 
 
 def _run_demo_collection(
     collection_name: str,
-    demo_groups: dict[str, list],
+    demo_groups: dict[str, list[Callable[[], None]]],
 ) -> None:
     if not demo_groups:
         return
     stop = False
     while not stop:
         group_names = list(demo_groups.keys())
+        sel_group: str | None
         if len(demo_groups) == 1:
             # Skip selection if only one group
             sel_group = group_names[0]

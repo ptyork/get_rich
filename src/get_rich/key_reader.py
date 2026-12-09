@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Protocol, runtime_checkable
+from types import TracebackType
+from typing import Any, Protocol, runtime_checkable
 import os
 import re
 import sys
@@ -21,7 +22,12 @@ class KeyReader(Protocol):
 
     def __enter__(self) -> "KeyReader": ...
 
-    def __exit__(self, exc_type, exc, tb) -> bool: ...
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool | None: ...
 
     def read_key(self) -> str:
         """Return the next key event as a normalized token or printable text.
@@ -96,11 +102,16 @@ class _WindowsKeyReader:
     def __enter__(self) -> "_WindowsKeyReader":
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        return False
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        return None
 
     def read_key(self) -> str:
-        ch = msvcrt.getwch()
+        ch: str = msvcrt.getwch()  # type: ignore[attr-defined,unused-ignore]
         if ch == "\r":
             return "ENTER"
         if ch == "\n":
@@ -115,7 +126,7 @@ class _WindowsKeyReader:
         if ch == " ":
             return "SPACE"
         if ch in ("\x00", "\xe0"):
-            code = msvcrt.getwch()
+            code = msvcrt.getwch()  # type: ignore[attr-defined,unused-ignore]
             return self.KEY_MAP.get(code, "")
         if len(ch) == 1:
             code = ord(ch)
@@ -188,7 +199,7 @@ class _PosixKeyReader:
     def __init__(self, esc_timeout: float = 0.01):
         self.esc_timeout = esc_timeout
         self.fd = sys.stdin.fileno()
-        self._old_settings = None
+        self._old_settings: list[Any] | None = None
 
     def __enter__(self) -> "_PosixKeyReader":
         self._old_settings = termios.tcgetattr(self.fd)
@@ -202,13 +213,17 @@ class _PosixKeyReader:
         sys.stdout.flush()
         return self
 
-    def __exit__(self, exc_type, exc, tb) -> bool:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
         # Disable bracketed paste mode on exit.
         sys.stdout.write("\x1b[?2004l")
         sys.stdout.flush()
         if self._old_settings is not None:
             termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
-        return False
 
     def _read_bracketed_paste_payload(self, initial: bytes) -> str:
         """Read paste payload until bracketed-paste end marker."""

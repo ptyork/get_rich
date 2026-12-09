@@ -5,19 +5,20 @@
 ## Return values and hooks
 
 Each hook receives the control, so it can read any of the control's state.
-`on_confirm` also receives the answer for the controls that have one:
+`on_confirm` receives the answer first, in the same shape `run()` returns it,
+then the control:
 
 | Control | `run()` returns | `on_confirm` is called with |
 |---|---|---|
 | `Input`, `TextArea` | `str`, or `None` on cancel | `(value, control)` |
 | `Confirm` | `(value, index)`, or `(None, None)` | `(value, index, control)` |
-| `Chooser`, `MultiChooser` | `(value, index)` / `(values, indices)`, or `(None, None)` | `(control)` |
-| `FileChooser` | `Path`, or `None` | `(control)`; the chosen path is `control.current_path` |
-| `ShortcutChooser` | `(value, index)`, or `(None, None)` | not supported |
+| `Chooser`, `ShortcutChooser` | `(value, index)`, or `(None, None)` | `(value, index, control)` |
+| `MultiChooser` | `(values, indices)`, or `(None, None)` | `(values, indices, control)` |
+| `FileChooser` | `Path`, or `None` | `(path, control)` |
 
-Validators, and `on_confirm` on `Input`, `TextArea` and `Confirm`, may take
-fewer arguments than they are offered: a validator can be `lambda value: ...`
-or `def check(value, control): ...`.
+Validators and `on_confirm` may take fewer arguments than they are offered:
+`on_confirm=lambda value, index: index != 0` and `def check(value): ...` both
+work.
 
 | Hook | When it runs | What its return value does |
 |---|---|---|

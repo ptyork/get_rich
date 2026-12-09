@@ -2,13 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Mapping
 
 from rich.console import Console, RenderableType
 from rich.table import Table
 from rich.text import Text
 
-from ..base_control import BaseControl
+from ..base_control import BaseControl, _BodyRenderSpace
 from ..text_buffer import TextBuffer, TextBufferStyle
 from ..text_control_utils import (
     invoke_with_supported_args,
@@ -44,7 +44,7 @@ class _WrappedRow:
     text: str
 
 
-class TextArea(BaseControl):
+class TextArea(BaseControl[str | None]):
     """A fixed-height multiline text area control with word-wrap and vertical scrolling.
 
     Supports both wrapped (default) and horizontal-scroll rendering modes.
@@ -88,14 +88,14 @@ class TextArea(BaseControl):
         # max_height is not applicable; TextArea always has a fixed height
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: TextAreaStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by TextArea
         before_run: Callable[["TextArea"], None] | None = None,
         after_run: Callable[["TextArea"], None] | None = None,
         on_change: Callable[["TextArea"], None] | None = None,
         on_key: Callable[[str, "TextArea"], str | None] | None = None,
-        on_confirm: Callable[[str, "TextArea"], bool] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
         should_exit: Callable[["TextArea"], bool] | None = None,
     ) -> None:
         """Initialize a TextArea.
@@ -410,7 +410,7 @@ class TextArea(BaseControl):
     # INTERNAL: Wrap Navigation Context and Caching
     ################################################################@##########
 
-    def _current_body_space(self):
+    def _current_body_space(self) -> _BodyRenderSpace:
         """Resolve current body space taking header/footer into account.
         
         Used by wrap navigation to compute wrap width consistently with render.
@@ -544,7 +544,7 @@ class TextArea(BaseControl):
     # OVERRIDE: Rendering and Control Flow
     ################################################################@##########
 
-    def _render_body(self, body_space) -> Table:
+    def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         """Render the control body (dispatches to wrap or scroll mode)."""
         body_width = body_space.width
         visible_rows = self.buffer.line_count if body_space.height == -1 else body_space.height

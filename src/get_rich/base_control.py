@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Callable, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Generic, Mapping, Sequence, TypeVar, cast
 
 from docstring_inheritance import GoogleDocstringInheritanceInitMeta
 from rich.align import Align
@@ -14,6 +14,11 @@ from rich.text import Text
 from .base_messages import BaseMessages, _BaseMessages, _merge_base_messages
 from .base_styles import _BaseStyles
 from .key_reader import KeyReader, get_key_reader
+
+if TYPE_CHECKING:
+    from typing_extensions import Self
+
+ResultT = TypeVar("ResultT")
 
 
 @dataclass(frozen=True)
@@ -33,7 +38,7 @@ class _BodyRenderSpace:
     height: int
 
 
-class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
+class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta):
     """
     Abstract base class for interactive controls.
 
@@ -51,10 +56,14 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
             Called for every key press before default bindings are applied.
             Return None to skip default key processing, or return a string
             (possibly modified) to continue processing with that key.
-        - on_confirm(control):
-            Called when user confirms a selection.
-            Return True to accept the selection and exit, or False to reject
-            and continue the control loop.
+        - on_confirm(answer..., control):
+            Called when the user confirms, after validation passes, with the
+            answer followed by the control: (value, control) for Input and
+            TextArea, (value, index, control) for Confirm, Chooser and
+            ShortcutChooser, (values, indices, control) for MultiChooser, and
+            (path, control) for FileChooser. The callback may take fewer
+            arguments. Return True to accept the answer and exit, or False to
+            reject it and keep the control open.
         - should_exit(control):
             Called at the start of each loop iteration to check if the control
             should exit early (e.g., for custom quit logic).
@@ -70,31 +79,31 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         self,
         *,
         console: Console | None = None,
-        title_text: Text | None = None,
+        title_text: str | Text | None = None,
         header_text: str | Text | None = None,
         footer_text: str | Text | None = None,
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: _BaseStyles | None = None,
         messages: BaseMessages | dict[str, Any] | None = None,
         minimum_body_height: int = 1,
-        before_run: Callable[["BaseControl"], None] | None = None,
-        after_run: Callable[["BaseControl"], None] | None = None,
-        on_change: Callable[["BaseControl"], None] | None = None,
-        on_key: Callable[[str, "BaseControl"], str | None] | None = None,
-        on_confirm: Callable[["BaseControl"], bool] | None = None,
-        should_exit: Callable[["BaseControl"], bool] | None = None,
+        before_run: Callable[[Self], None] | None = None,
+        after_run: Callable[[Self], None] | None = None,
+        on_change: Callable[[Self], None] | None = None,
+        on_key: Callable[[str, Self], str | None] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
+        should_exit: Callable[[Self], bool] | None = None,
     ) -> None:
         """Initialize the BaseControl.
 
         Args:
             console (Console | None):
                 Optional Rich Console to use.
-            title_text (Text | None):
-                Optional frame title.
+            title_text (str | Text | None):
+                Optional frame title. A string may contain Rich markup.
             header_text (str | Text | None):
                 Optional frame header content.
             footer_text (str | Text | None):
@@ -127,8 +136,10 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
             on_key (Callable[[str, BaseControl], str | None] | None):
                 Optional callback for each key press. Return None to skip
                 default processing, or return a key string to process.
-            on_confirm (Callable[[BaseControl], bool] | None):
-                Optional callback when user confirms selection.
+            on_confirm (Callable[..., bool] | None):
+                Optional callback when the user confirms. It receives the
+                answer followed by the control (see the class docstring) and
+                returns False to keep the control open.
             should_exit (Callable[[BaseControl], bool] | None):
                 Optional callback to determine if the control should exit.
         """
@@ -138,7 +149,11 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         self.is_active = True
 
         # Shared frame properties
-        self.title_text = title_text
+        self.title_text: Text | None = (
+            Text.from_markup(title_text)
+            if isinstance(title_text, str) and title_text
+            else (title_text or None)
+        )
         self.header_text = header_text
         self.footer_text = footer_text
         self.height = height
@@ -149,22 +164,22 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
         self.minimum_body_height = max(1, minimum_body_height)
 
         # Lifecycle callbacks
-        self.before_run = before_run
-        self.after_run = after_run
-        self.on_change = on_change
-        self.on_key = on_key
-        self.on_confirm = on_confirm
-        self.should_exit = should_exit
+        self.before_run: Callable[[Any], None] | None = before_run
+        self.after_run: Callable[[Any], None] | None = after_run
+        self.on_change: Callable[[Any], None] | None = on_change
+        self.on_key: Callable[[str, Any], str | None] | None = on_key
+        self.on_confirm: Callable[..., bool] | None = on_confirm
+        self.should_exit: Callable[[Any], bool] | None = should_exit
 
         # Result storage and error state
-        self.result = None
+        self.result: ResultT = cast(ResultT, None)
         self._error_message: str | None = None
 
     ################################################################@##########
     # INTERNAL: _merge_keybindings
     ################################################################@##########
     def _merge_keybindings(
-        self, overrides: dict[str, Sequence[str]] | None
+        self, overrides: Mapping[str, Sequence[str]] | None
     ) -> dict[str, list[str]]:
         merged: dict[str, list[str]] = {
             key: list(values) for key, values in self.DEFAULT_KEYBINDINGS.items()
@@ -460,7 +475,7 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
 
         if self.frame_styles.show_border:
             panel_width = layout.body_width + 4 if (not layout.expand and layout.body_width) else None
-            panel_kwargs = {
+            panel_kwargs: dict[str, Any] = {
                 "title": self.title_text,
                 "style": self.frame_styles.body_style,
                 "border_style": self.frame_styles.border_style,
@@ -520,7 +535,7 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
     ################################################################@##########
     # OVERRIDE POINT: _get_footer_renderable
     ################################################################@##########
-    def _get_footer_renderable(self) -> Text | None:
+    def _get_footer_renderable(self) -> RenderableType | None:
         """Return dynamic footer content, defaulting to the configured footer_text."""
         if not self.footer_text:  # None or empty string
             return None
@@ -594,7 +609,7 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
     # ABSTRACT: value
     ################################################################@##########
     @property
-    def value(self) -> object:
+    def value(self) -> ResultT:
         """Return the current control value for result storage."""
         raise NotImplementedError()
 
@@ -603,12 +618,12 @@ class BaseControl(metaclass=GoogleDocstringInheritanceInitMeta):
     ################################################################@##########
     def _cancel(self) -> None:
         """Handle cancel action and set cancel result state."""
-        self.result = None
+        self.result = cast(ResultT, None)
 
     ################################################################@##########
     # PUBLIC: run
     ################################################################@##########
-    def run(self, *, reader: KeyReader | None = None):
+    def run(self, *, reader: KeyReader | None = None) -> ResultT:
         """Run control lifecycle and return result."""
         if self.before_run:
             self.before_run(self)

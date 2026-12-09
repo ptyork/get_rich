@@ -254,3 +254,21 @@ def test_shortcut_chooser_empty_choices_renders_gracefully():
 
 # Trivial tests (validation of invalid config) and redundant hook tests are skipped
 # in favor of focusing on ShortcutChooser-specific behavior and shortcut functionality
+
+
+def test_shortcut_chooser_on_confirm_with_no_confirm():
+    calls = []
+
+    def on_confirm(value, index):
+        calls.append((value, index))
+        return value == "c"
+
+    chooser = ShortcutChooser(
+        choices=["a", "b", "c"],
+        no_confirm=True,
+        on_confirm=on_confirm,
+        console=fake_console(),
+    )
+
+    assert chooser.run(reader=FakeReader(["2", "3"])) == ("c", 2)
+    assert calls == [("b", 1), ("c", 2)]

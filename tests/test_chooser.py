@@ -515,3 +515,30 @@ def test_inside_right_header():
     result = chooser.run(reader=reader)
 
     assert result == ("a", 0)
+
+
+def test_chooser_on_confirm_receives_value_index_and_control():
+    calls = []
+
+    def on_confirm(value, index, control):
+        calls.append((value, index, control))
+        return index == 1
+
+    chooser = Chooser(choices=["a", "b"], on_confirm=on_confirm, console=fake_console())
+
+    assert chooser.run(reader=FakeReader(["ENTER", "DOWN_ARROW", "ENTER"])) == ("b", 1)
+    assert [c[:2] for c in calls] == [("a", 0), ("b", 1)]
+    assert calls[0][2] is chooser
+
+
+def test_chooser_on_confirm_may_take_only_the_value():
+    seen = []
+    chooser = Chooser(
+        choices=["a", "b"],
+        on_confirm=lambda value: seen.append(value) or True,
+        console=fake_console(),
+    )
+
+    chooser.run(reader=FakeReader(["ENTER"]))
+
+    assert seen == ["a"]

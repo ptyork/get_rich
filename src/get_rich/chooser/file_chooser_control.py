@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Callable, Iterable, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
 from os import sep, stat
 from pathlib import Path
 import sys
@@ -9,6 +9,7 @@ from rich.console import Console
 from rich.text import Text
 
 from ..key_reader import KeyReader
+from ..text_control_utils import invoke_with_supported_args
 from .chooser_control import Chooser
 from .chooser_messages import ChooserMessages
 from .chooser_styles import ChooserStyles
@@ -83,13 +84,13 @@ class FileChooser(Chooser):
         max_height: int | None = None,
         width: int | None = None,
         transient: bool = True,
-        keybindings: dict[str, Sequence[str]] | None = None,
+        keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | None = None,
         before_run: Callable[["FileChooser"], None] | None = None,
         after_run: Callable[["FileChooser"], None] | None = None,
         on_change: Callable[["FileChooser"], None] | None = None,
         on_key: Callable[[str, "FileChooser"], str | None] | None = None,
-        on_confirm: Callable[["FileChooser"], bool] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
         should_exit: Callable[["FileChooser"], bool] | None = None,
     ) -> None:
         """
@@ -126,7 +127,6 @@ class FileChooser(Chooser):
         self.exclude_dunder: bool = exclude_dunder
         self.glob: Iterable[str] = glob
         self.auto_filter: bool = auto_filter
-        self._user_on_confirm = on_confirm
 
         super().__init__(
             choices=[],
@@ -149,7 +149,7 @@ class FileChooser(Chooser):
             after_run=after_run,
             on_change=on_change,
             on_key=on_key,
-            on_confirm=self._on_confirm,
+            on_confirm=on_confirm,
             should_exit=should_exit,
         )
         # Parent already calls _prepare_choices() which builds file list
@@ -179,7 +179,7 @@ class FileChooser(Chooser):
             dir_str = f"{dir_.name}{sep} "  # trailing space needed to fix weird trailing \ issue on Windows
             dirs.append(dir_str)
 
-        files = set()
+        files: set[str] = set()
         globs = [self.glob] if isinstance(self.glob, str) else self.glob
         for pattern in globs:
             for file in path.glob(pattern):
@@ -192,7 +192,7 @@ class FileChooser(Chooser):
                 files.add(file.name)
 
         dirs = sorted(dirs, key=str.casefold)
-        files = sorted(files, key=str.casefold)
+        sorted_files = sorted(files, key=str.casefold)
 
         text_choices: list[Text] = []
         if self.choose_dirs:
@@ -226,7 +226,7 @@ class FileChooser(Chooser):
         all_choices = dirs
         selected_index = 0  # default for choose_dirs mode
         if not self.choose_dirs:
-            all_choices = files + dirs
+            all_choices = sorted_files + dirs
             if not self.files_at_top:
                 all_choices.sort(key=str.casefold)
             if all_choices:
@@ -262,12 +262,13 @@ class FileChooser(Chooser):
         super()._prepare_choices()
 
     ################################################################@##########
-    # INTERNAL: _on_confirm
+    # OVERRIDE: _confirm
     ################################################################@##########
-    def _on_confirm(self, chooser: "FileChooser") -> bool:
-        selected_value = str(chooser.highlighted_choice)
+    def _confirm(self) -> bool:
+        """Enter a chosen directory, or accept the chosen path."""
+        selected_value = str(self.highlighted_choice)
         selected_index = (
-            chooser.highlighted_choice.index if chooser.highlighted_choice else 0
+            self.highlighted_choice.index if self.highlighted_choice else 0
         )
         # Rows are "name", "name/ ", or "./    (full path)" for ., .. and drives.
         selected_name = selected_value.split("   (")[0].rstrip()
@@ -281,8 +282,12 @@ class FileChooser(Chooser):
             if self.current_path.is_dir():
                 return False
 
-        if self._user_on_confirm and not self._user_on_confirm(self):
+        if self.on_confirm and not invoke_with_supported_args(
+            self.on_confirm, self.current_path, self
+        ):
             return False
+        self._error_message = None
+        self._set_confirmed_result()
         return True
 
     ################################################################@##########

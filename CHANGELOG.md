@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.1.1
+
+### Changed
+
+- `on_confirm` now receives the answer first, in the shape `run()` returns
+  it, then the control: `(value, index, control)` for `Chooser` and
+  `ShortcutChooser`, `(values, indices, control)` for `MultiChooser`, and
+  `(path, control)` for `FileChooser`, matching `Input`, `TextArea` and
+  `Confirm`. Like those, it may take fewer arguments. Choosers used to pass
+  only the control.
+- `Dialog.run()` is typed as returning `dict[str, Any] | None`.
+
+### Added
+
+- Type information: the package passes `mypy --strict` and ships `py.typed`.
+  `run()` returns the exact type for each control, and hook arguments are
+  typed to their control.
+- `ShortcutChooser` accepts `on_confirm`.
+- `ChooserStyles` lists `checkbox_checked` and `checkbox_unchecked`.
+
+### Fixed
+
+- `keybindings` accepts any mapping, so `{"up": ["w"]}` type-checks.
+- `MultiChooser` accepts `ChooserStyles` and `ChooserMessages` (including the
+  built-in themes) for `styles` and `messages` when type-checked.
+
 ## 0.1.0
 
 First tagged release.
