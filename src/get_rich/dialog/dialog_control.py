@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from rich.align import Align
 from rich.console import Console, RenderableType
@@ -14,6 +14,7 @@ from ..base_control import BaseControl
 from ..base_styles import _BaseStyles
 from ..confirm.confirm_control import Confirm
 from ..key_reader import KeyReader, get_key_reader
+from ..text_control_utils import invoke_with_supported_args
 from .dialog_messages import DialogMessages, _DialogMessages, _merge_dialog_messages
 from .dialog_styles import DialogStyles, _DialogStyles, _merge_dialog_styles
 
@@ -38,10 +39,26 @@ class _NamedControl:
 
 
 class Dialog:
-    """Compositional multi-control dialog with tab navigation.
+    """Several controls in one frame, with Tab between them and Save/Cancel.
 
-    Not a BaseControl subclass — manages its own rendering, width calculation,
-    and run loop directly.
+    `run()` returns a dict of each control's value by name, or None if the
+    user cancels.
+
+    The dialog's hooks wrap its controls' hooks:
+
+    - Start: the dialog's `before_run`, then each control's `before_run` in
+      the order the controls were added.
+    - Each key: the dialog's `on_key`, then the focused control's `on_key`.
+    - Save: each control's validators and `on_confirm`, then the dialog's
+      `on_confirm` with every value.
+    - End: each control's `after_run`, then the dialog's `after_run`. Each
+      control's `result` is set first: its value after Save, its cancel value
+      after Cancel.
+
+    A control's `should_confirm` only checks that control, as its confirm key
+    does inside a dialog; it never saves or closes the dialog.
+
+    Not a BaseControl subclass: it renders and runs its controls itself.
     """
 
     DEFAULT_KEYBINDINGS: dict[str, list[str]] = {
@@ -62,7 +79,56 @@ class Dialog:
         transient: bool = True,
         keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: DialogStyles | dict[str, Any] | None = None,
+        before_run: Callable[[Dialog], None] | None = None,
+        after_run: Callable[[Dialog], None] | None = None,
+        on_change: Callable[[Dialog], None] | None = None,
+        on_key: Callable[[str, Dialog], str | None] | None = None,
+        on_confirm: Callable[..., bool] | None = None,
+        should_confirm: Callable[[Dialog], bool] | None = None,
     ) -> None:
+        """Create an empty dialog; add controls with `add_control`.
+
+        Args:
+            console (Console | None):
+                Rich Console to draw on. Every added control is switched to it.
+            title_text (str | Text | None):
+                Frame title. A string may contain Rich markup.
+            header_text (str | Text | None):
+                Text above the controls.
+            footer_text (str | Text | None):
+                Text below the buttons. Defaults to key instructions from
+                `messages`; an empty string hides it.
+            messages (DialogMessages | dict[str, Any] | None):
+                Message overrides.
+            width (int | None):
+                None fits the widest control, 0 fills the terminal, and a
+                positive number is the width in columns.
+            transient (bool):
+                Whether to clear the dialog from the terminal when it closes.
+            keybindings (Mapping[str, Sequence[str]] | None):
+                Overrides for the `next`, `previous` and `cancel` keys.
+            styles (DialogStyles | dict[str, Any] | None):
+                Style overrides.
+            before_run (Callable[[Dialog], None] | None):
+                Called with the dialog once, before its controls' `before_run`.
+            after_run (Callable[[Dialog], None] | None):
+                Called with the dialog once, after its controls' `after_run`.
+            on_change (Callable[[Dialog], None] | None):
+                Called with the dialog after a key changes any control's value.
+            on_key (Callable[[str, Dialog], str | None] | None):
+                Called with each key name and the dialog, before the dialog or
+                the focused control handles it. Return None to swallow the
+                key, or a key name to handle instead.
+            on_confirm (Callable[..., bool] | None):
+                Called on Save, after every control's validators and
+                `on_confirm` pass, with the dict of values and the dialog. Use
+                it for checks across fields. Return False to keep the dialog
+                open. May take fewer arguments.
+            should_confirm (Callable[[Dialog], bool] | None):
+                Called with the dialog after it handles each key. Return True
+                to save without waiting for the Save button; every check still
+                runs.
+        """
         self.console = console or Console()
         self.title_text: Text | None = (
             Text.from_markup(title_text)
@@ -81,6 +147,12 @@ class Dialog:
         self._controls: list[_NamedControl] = []
         self._focused_index = 0
         self._focus_after_overlay: int | None = None
+        self.before_run = before_run
+        self.after_run = after_run
+        self.on_change = on_change
+        self.on_key = on_key
+        self.on_confirm = on_confirm
+        self.should_confirm = should_confirm
 
         self.keybindings: dict[str, list[str]] = {
             k: list(v) for k, v in self.DEFAULT_KEYBINDINGS.items()
@@ -356,6 +428,10 @@ class Dialog:
     ################################################################@##########
 
     def _handle_key(self, key: str) -> str | None:
+        # A field's own error clears on the next key, as it does outside a dialog.
+        if not self._is_action_focus() and self._controls:
+            self._controls[self._focused_index].control._error_message = None
+
         if key in self.keybindings.get("next", []):
             self._move_focus(1)
             return None
@@ -380,7 +456,7 @@ class Dialog:
             return None
 
         action = focused._handle_key(intercepted)
-        if action == "confirm":
+        if action == "confirm" or focused._should_confirm_now():
             focused._confirm()
         return None
 
@@ -396,6 +472,8 @@ class Dialog:
                 self._error_message = f"[{self.styles.error_style}]{error_text}[/]"
                 return False
         self._error_message = None
+        if self.on_confirm:
+            return bool(invoke_with_supported_args(self.on_confirm, self.value, self))
         return True
 
     def _cancel(self) -> None:
@@ -407,7 +485,11 @@ class Dialog:
 
     def run(self, *, reader: KeyReader | None = None) -> dict[str, Any] | None:
         confirmed = False
+        if self.before_run:
+            self.before_run(self)
         for nc in self._controls:
+            if nc.control.before_run:
+                nc.control.before_run(nc.control)
             nc.control._prepare()
 
         with reader or get_key_reader() as key_reader:
@@ -434,16 +516,30 @@ class Dialog:
                         live.refresh()
                         continue
 
+                    if self.on_key:
+                        intercepted = self.on_key(key, self)
+                        if intercepted is None:
+                            live.update(self._render())
+                            live.refresh()
+                            continue
+                        key = intercepted
+
                     if key in self.keybindings.get("cancel", []):
                         self._cancel()
                         break
 
+                    values_before = self.value
                     action = self._handle_key(key)
                     if action == "cancel":
                         self._cancel()
                         break
 
-                    if action == "confirm":
+                    if self.on_change and self.value != values_before:
+                        self.on_change(self)
+
+                    if action == "confirm" or (
+                        self.should_confirm and self.should_confirm(self)
+                    ):
                         if self._confirm():
                             self.result = self.value
                             confirmed = True
@@ -454,5 +550,15 @@ class Dialog:
 
         if confirmed and not self.transient:
             self.console.print(self._render())
+
+        for nc in self._controls:
+            if confirmed:
+                nc.control.result = nc.control.value
+            else:
+                nc.control._cancel()
+            if nc.control.after_run:
+                nc.control.after_run(nc.control)
+        if self.after_run:
+            self.after_run(self)
 
         return self.result

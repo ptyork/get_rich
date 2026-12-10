@@ -7,10 +7,11 @@ nav:
     - references/dialog.md
     - references/styles.md
     - references/messages.md
+    - references/validators.md
     - references/keys.md
   - Changelog: changelog.md
 
-site_name: get-rich - Interactive terminal prompts built on Rich
+site_name: get-rich
 site_url: https://ptyork.github.io/get_rich/
 repo_url: https://github.com/ptyork/get_rich/
 watch:
@@ -53,8 +54,8 @@ plugins:
 
 theme:
   name: material
-  icon:
-    logo: material/console
+  logo: _images/get-rich-icon.svg
+  favicon: _images/get-rich-icon.svg
   features:
     - navigation.tabs
     - navigation.tabs.sticky

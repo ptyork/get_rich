@@ -44,7 +44,7 @@ class ShortcutChooser(Chooser):
         on_change: Callable[["ShortcutChooser"], None] | None = None,
         on_key: Callable[[str, "ShortcutChooser"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["ShortcutChooser"], bool] | None = None,
+        should_confirm: Callable[["ShortcutChooser"], bool] | None = None,
     ) -> None:
         """
         Initialize a ShortcutChooser.
@@ -90,7 +90,7 @@ class ShortcutChooser(Chooser):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         """Initialize shortcut key mappings."""

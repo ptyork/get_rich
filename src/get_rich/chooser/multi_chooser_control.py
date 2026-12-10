@@ -45,7 +45,7 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
         on_change: Callable[["MultiChooser"], None] | None = None,
         on_key: Callable[[str, "MultiChooser"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["MultiChooser"], bool] | None = None,
+        should_confirm: Callable[["MultiChooser"], bool] | None = None,
     ) -> None:
         """Initialize a MultiChooser.
 
@@ -77,7 +77,7 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         if selected_indices:

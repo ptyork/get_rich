@@ -25,5 +25,8 @@ options, and the ten built-in chooser themes.
 
 **[Messages](messages.md)**: footer instructions, error texts and labels.
 
+**[Validators](validators.md)**: `Required`, `MinLength`, `Regex`, `Email` and
+`Number`, ready to pass to `Input` and `TextArea`.
+
 **[Keys](keys.md)**: reading keys yourself, and the key names used in
 `keybindings`.

@@ -91,7 +91,7 @@ class FileChooser(Chooser):
         on_change: Callable[["FileChooser"], None] | None = None,
         on_key: Callable[[str, "FileChooser"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["FileChooser"], bool] | None = None,
+        should_confirm: Callable[["FileChooser"], bool] | None = None,
     ) -> None:
         """
         Initialize a FileChooser.
@@ -150,7 +150,7 @@ class FileChooser(Chooser):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
         # Parent already calls _prepare_choices() which builds file list
 

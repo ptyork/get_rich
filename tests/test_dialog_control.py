@@ -249,3 +249,143 @@ def test_dialog_with_multiline_text_area_enter_inserts_newline():
     )
 
     assert result == {"notes": "Hi\nBye"}
+
+
+def test_dialog_should_confirm_validates_field_without_closing_dialog():
+    def required_digits(value: str):
+        return None if value.isdigit() else "Digits only"
+
+    pin = Input(
+        prompt="PIN",
+        max_length=2,
+        validators=required_digits,
+        should_confirm=lambda c: len(c.value) == 2,
+        console=fake_console(),
+    )
+    dialog = Dialog(console=fake_console())
+    dialog.add_control("pin", pin)
+
+    # "1x" fails field validation but the dialog stays open; fix it and Save.
+    keys = ["1", "x", "BACKSPACE", "2", "TAB", "ENTER"]
+    assert dialog.run(reader=FakeReader(keys)) == {"pin": "12"}
+
+
+def _hooked_input(name, calls, **kwargs):
+    return Input(
+        prompt=name,
+        before_run=lambda c: calls.append(f"{name}.before_run"),
+        after_run=lambda c: calls.append(f"{name}.after_run:{c.result!r}"),
+        console=fake_console(),
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize(
+    ("keys", "result"),
+    [(["TAB", "TAB", "ENTER"], "'A'"), (["ESC"], "None")],
+)
+def test_dialog_hooks_wrap_control_hooks_in_order(keys, result):
+    calls = []
+    dialog = Dialog(
+        console=fake_console(),
+        before_run=lambda d: calls.append("dialog.before_run"),
+        after_run=lambda d: calls.append("dialog.after_run"),
+    )
+    dialog.add_control("a", _hooked_input("a", calls, default_value="A"))
+    dialog.add_control("b", _hooked_input("b", calls, default_value="B"))
+
+    dialog.run(reader=FakeReader(keys))
+
+    assert calls == [
+        "dialog.before_run",
+        "a.before_run",
+        "b.before_run",
+        f"a.after_run:{result}",
+        f"b.after_run:{result.replace('A', 'B')}",
+        "dialog.after_run",
+    ]
+
+
+def test_dialog_on_confirm_checks_across_fields():
+    seen = []
+
+    def passwords_match(values, dialog):
+        seen.append(dict(values))
+        return values["password"] == values["again"]
+
+    dialog = Dialog(console=fake_console(), on_confirm=passwords_match)
+    dialog.add_control("password", Input(prompt="Password", console=fake_console()))
+    dialog.add_control("again", Input(prompt="Again", console=fake_console()))
+
+    keys = ["a", "b", "TAB", "a", "c", "TAB", "ENTER"]  # mismatch: stays open
+    keys += ["SHIFT_TAB", "BACKSPACE", "b", "TAB", "ENTER"]  # fixed: saves
+    assert dialog.run(reader=FakeReader(keys)) == {"password": "ab", "again": "ab"}
+    assert seen == [{"password": "ab", "again": "ac"}, {"password": "ab", "again": "ab"}]
+
+
+def test_dialog_on_confirm_runs_after_control_checks_pass():
+    seen = []
+    dialog = Dialog(console=fake_console(), on_confirm=lambda values: seen.append(values) or True)
+    dialog.add_control(
+        "name",
+        Input(prompt="Name", validators=lambda v: None if v else "Required", console=fake_console()),
+    )
+
+    keys = ["TAB", "ENTER", "x", "N", "TAB", "ENTER"]  # first Save fails the field
+    assert dialog.run(reader=FakeReader(keys)) == {"name": "N"}
+    assert seen == [{"name": "N"}]
+
+
+def test_dialog_on_key_runs_before_dialog_and_control():
+    control_keys = []
+
+    def dialog_key(key, dialog):
+        if key == "q":
+            return None  # swallowed: the field never sees it
+        if key == "CTRL_S":
+            return "ESC"  # remapped to the dialog's cancel key
+        return key
+
+    dialog = Dialog(console=fake_console(), on_key=dialog_key)
+    dialog.add_control(
+        "name",
+        Input(prompt="Name", on_key=lambda k, c: control_keys.append(k) or k, console=fake_console()),
+    )
+
+    assert dialog.run(reader=FakeReader(["q", "a", "CTRL_S"])) is None
+    assert control_keys == ["a"]
+
+
+def test_dialog_on_change_fires_when_a_value_changes():
+    changes = []
+    dialog = Dialog(console=fake_console(), on_change=lambda d: changes.append(d.value["name"]))
+    dialog.add_control("name", Input(prompt="Name", console=fake_console()))
+
+    # LEFT_ARROW and TAB change no value, so they don't fire on_change.
+    dialog.run(reader=FakeReader(["a", "b", "LEFT_ARROW", "TAB", "ENTER"]))
+    assert changes == ["a", "ab"]
+
+
+def test_dialog_should_confirm_saves_when_complete():
+    dialog = Dialog(console=fake_console(), should_confirm=lambda d: len(d.value["pin"]) == 2)
+    dialog.add_control("pin", Input(prompt="PIN", console=fake_console()))
+
+    assert dialog.run(reader=FakeReader(["1", "2"])) == {"pin": "12"}
+
+
+def test_dialog_clears_field_error_on_next_key():
+    pin = Input(
+        prompt="PIN",
+        max_length=2,
+        validators=lambda v: None if v.isdigit() else "Digits only",
+        should_confirm=lambda c: len(c.value) == 2,
+        console=fake_console(),
+    )
+    dialog = Dialog(console=fake_console())
+    dialog.add_control("pin", pin)
+
+    dialog._handle_key("1")
+    dialog._handle_key("x")
+    assert pin._error_message == "Digits only"
+    dialog._handle_key("BACKSPACE")
+    assert pin._error_message is None

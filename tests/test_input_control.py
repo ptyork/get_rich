@@ -408,3 +408,32 @@ def test_double_underline_mode_underlines_character_when_covering_text():
     styles = [line.style]
     styles.extend(span.style for span in line.spans)
     assert any("underline2" in (style or "") for style in styles)
+
+
+def test_should_confirm_submits_pin_on_fourth_digit():
+    control = Input(
+        prompt="PIN",
+        mask_text=True,
+        max_length=4,
+        should_confirm=lambda c: len(c.value) == 4,
+        console=fake_console(),
+    )
+
+    assert control.run(reader=FakeReader(["1", "2", "3", "4"])) == "1234"
+
+
+def test_should_confirm_still_runs_validators_and_on_confirm():
+    seen = []
+    control = Input(
+        prompt="PIN",
+        max_length=4,
+        validators=lambda v: None if v.isdigit() else "Digits only",
+        on_confirm=lambda v: seen.append(v) or v != "0000",
+        should_confirm=lambda c: len(c.value) == 4,
+        console=fake_console(),
+    )
+
+    # "12a4" fails validation; "0000" is refused by on_confirm; "1234" passes.
+    keys = ["1", "2", "a", "4"] + ["BACKSPACE"] * 4 + ["0"] * 4 + ["BACKSPACE"] * 4 + ["1", "2", "3", "4"]
+    assert control.run(reader=FakeReader(keys)) == "1234"
+    assert seen == ["0000", "1234"]

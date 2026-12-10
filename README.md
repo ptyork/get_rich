@@ -1,4 +1,8 @@
-# get-rich: interactive terminal prompts built on Rich
+<p align="center">
+  <img src="https://raw.githubusercontent.com/ptyork/get_rich/main/docs/_images/get-rich-logo-horizontal.png" alt="get-rich" width="500">
+</p>
+
+# Interactive terminal prompts for Python, built on Rich
 
 [![PyPI](https://img.shields.io/pypi/v/get-rich)](https://pypi.org/project/get-rich/)
 [![Python](https://img.shields.io/pypi/pyversions/get-rich)](https://pypi.org/project/get-rich/)
@@ -79,8 +83,8 @@ pass `min_selected=1` to require at least one.
 
 | Control | Asks for | Returns |
 |---|---|---|
-| `Input` | one line of text; masked for passwords | `str` |
-| `TextArea` | several lines of text, with wrapping and scrolling | `str` |
+| `Input` | text after a prompt, masked for passwords; with `multiline=True`, a short message that grows as you type, like a chat box | `str` |
+| `TextArea` | longer text in a fixed-size box that scrolls, with word wrap and a scroll bar | `str` |
 | `Confirm` | one of a row of buttons, such as Yes / No / Cancel | `(str, int)` |
 | `Chooser` | one item from a scrolling list, optionally filtered as you type | `(str, int)` |
 | `MultiChooser` | several items, with optional minimum and maximum | `(list[str], list[int])` |
@@ -105,6 +109,15 @@ result = dialog.run()
 
 Each value is what that control's `run()` would have returned.
 
+A dialog takes the same hooks as a control, and they wrap its controls' hooks:
+the dialog's `before_run` runs first and its `after_run` last. Its `on_confirm`
+runs on Save once every field is valid, so it can check fields against each
+other:
+
+```python
+dialog = Dialog(on_confirm=lambda values: values["password"] == values["again"])
+```
+
 ## Validation
 
 Pass one validator or a list. A validator returns `None` or `True` to accept,
@@ -112,10 +125,26 @@ Pass one validator or a list. A validator returns `None` or `True` to accept,
 `ValueError` works too. The user stays in the control until every validator
 passes.
 
+Ready-made validators cover the common cases:
+
 ```python
-email = Input(
-    prompt="Email",
-    validators=lambda value: None if "@" in value else "Email must include @",
+from get_rich import Email, Input, MinLength, Number, Required
+
+email = Input(prompt="Email", validators=[Required(), Email()]).run()
+password = Input(prompt="Password", mask_text=True, validators=[Required(), MinLength(8)]).run()
+age = Input(prompt="Age", validators=Number(minimum=13, maximum=120, integer=True)).run()
+```
+
+`Required`, `MinLength`, `Regex`, `Email` and `Number` each take a `message=`
+to show instead of the default. All but `Required` accept an empty value, so a
+field stays optional until you add `Required()`.
+
+Your own validator is any function of the value:
+
+```python
+code = Input(
+    prompt="Team code",
+    validators=lambda value: None if value.isupper() else "Use capital letters",
 ).run()
 ```
 
@@ -159,9 +188,15 @@ TextArea(keybindings={"newline": ["ENTER"], "confirm": ["CTRL_D"]}).run()
 ```
 
 Each control also accepts `before_run`, `after_run`, `on_change`, `on_key`,
-`on_confirm` and `should_exit` callbacks. `on_key` can swallow or replace a key
-before the control handles it, and `on_confirm` can reject the user's answer
-and keep the control open.
+`on_confirm` and `should_confirm` callbacks. `on_key` can swallow or replace a
+key before the control handles it, `on_confirm` can reject the user's answer
+and keep the control open, and `should_confirm` can submit as soon as the
+answer is complete:
+
+```python
+pin = Input(prompt="PIN", mask_text=True, max_length=4,
+            should_confirm=lambda control: len(control.value) == 4).run()
+```
 <!-- --8<-- [end:overview] -->
 
 ## Documentation

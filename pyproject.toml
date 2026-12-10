@@ -1,6 +1,6 @@
 [project]
 name = "get-rich"
-version = "0.1.1"
+version = "0.1.2"
 description = "Interactive terminal prompts for Python, built on Rich: choosers, text input, confirmations and dialogs"
 authors = [{ name = "Paul York", email = "paul@yorkfamily.com" }]
 readme = "README.md"

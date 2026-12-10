@@ -126,27 +126,25 @@ def test_on_key_hook_intercepts_and_skips():
     assert result == ("b", 1)
 
 
-def test_should_exit_hook_forces_early_exit():
-    exit_count = 0
+def test_should_confirm_hook_confirms_after_key():
+    def on_c(control):
+        return control.value[0] == "c"
 
-    def should_exit(control):
-        nonlocal exit_count
-        exit_count += 1
-        # Exit on first call
-        return True
+    reader = FakeReader(["DOWN_ARROW", "DOWN_ARROW"])  # no ENTER needed
+    chooser = Chooser(choices=["a", "b", "c"], should_confirm=on_c, console=fake_console())
 
-    reader = FakeReader(["DOWN_ARROW", "DOWN_ARROW", "DOWN_ARROW"])
+    assert chooser.run(reader=reader) == ("c", 2)
+
+
+def test_on_key_can_cancel_early_by_returning_cancel_key():
+    reader = FakeReader(["q"])
     chooser = Chooser(
-        choices=["a", "b", "c"],
-        should_exit=should_exit,
+        choices=["a", "b"],
+        on_key=lambda key, control: "ESC" if key == "q" else key,
         console=fake_console(),
     )
 
-    result = chooser.run(reader=reader)
-
-    # should_exit returns True immediately, forcing exit before any keys read
-    assert exit_count >= 1
-    assert result == (None, None)
+    assert chooser.run(reader=reader) == (None, None)
 
 
 # ============================================================================

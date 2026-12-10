@@ -1,4 +1,8 @@
-# get-rich: interactive terminal prompts built on Rich
+<div style="text-align: center; margin-bottom: 2em;">
+  <img src="_images/get-rich-logo-horizontal.png" alt="get-rich" style="max-width: 500px; width: 100%;">
+</div>
+
+# Interactive terminal prompts for Python, built on Rich
 
 --8<-- "README.md:overview"
 
@@ -27,7 +31,28 @@ work.
 | `on_change(control)` | after the text, cursor or highlighted item changes | ignored |
 | `on_key(key, control)` | for every key, before the control handles it | `None` swallows the key; a key name is handled instead |
 | `on_confirm(...)` | when the user confirms, after validation passes | `False` keeps the control open |
-| `should_exit(control)` | before reading each key | `True` closes the control as cancelled |
+| `should_confirm(control)` | after the control handles each key | `True` confirms without waiting for the confirm key; validators and `on_confirm` still run |
+
+### Hooks in a dialog
+
+A `Dialog` takes the same six hooks, called with the dialog instead of a
+control. They wrap the hooks of the controls inside it:
+
+| When | Order |
+|---|---|
+| Start | dialog `before_run`, then each control's `before_run` in the order added |
+| Each key | dialog `on_key`, then the focused control's `on_key` |
+| Save | each control's validators and `on_confirm`, then the dialog's `on_confirm(values, dialog)` |
+| End | each control's `after_run`, then the dialog's `after_run` |
+
+The dialog's `on_change` runs after a key changes any control's value. Before
+a control's `after_run`, its `result` is set to its value after Save, or to its
+cancel value (`None` or `(None, None)`) after Cancel, as if it had run on its
+own.
+
+Inside a dialog, a control's `should_confirm` (like its confirm key) checks
+only that field and shows its error; it never saves or closes the dialog. The
+dialog's own `should_confirm` saves the whole dialog.
 
 ## Default keys
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from rich import print
 
-from .. import Chooser, Input, InputMessages, InputStyles
+from .. import Chooser, Email, Input, InputMessages, InputStyles, MinLength, Number, Required
 
 
 def basic_input() -> None:
@@ -284,6 +284,56 @@ def input_with_validator_collection() -> None:
         print("Cancelled")
 
 
+def input_with_prebuilt_validators() -> None:
+    email = Input(
+        prompt="Email",
+        title_text="Prebuilt Validators",
+        header_text="Required, and must look like an email address",
+        validators=[Required(), Email()],
+        width=70,
+    ).run()
+    if email is None:
+        print("Cancelled")
+        return
+
+    password = Input(
+        prompt="Password",
+        mask_text=True,
+        validators=[Required(), MinLength(8)],
+        width=70,
+    ).run()
+    if password is None:
+        print("Cancelled")
+        return
+
+    age = Input(
+        prompt="Age (optional)",
+        validators=Number(minimum=13, maximum=120, integer=True),
+        width=70,
+    ).run()
+    print(f"Email: {email}, password length: {len(password)}, age: {age or 'not given'}")
+
+
+def input_pin_auto_submit() -> None:
+    def digits_only(value: str) -> str | None:
+        return None if value.isdigit() else "Digits only"
+
+    def four_digits(control: Input) -> bool:
+        return len(control.value) == 4
+
+    pin = Input(
+        prompt="PIN",
+        title_text="Auto-submit PIN",
+        header_text="Submits on the fourth digit; no Enter needed",
+        mask_text=True,
+        max_length=4,
+        validators=digits_only,
+        should_confirm=four_digits,
+        width=50,
+    ).run()
+    print("Cancelled" if pin is None else f"PIN accepted ({len(pin)} digits)")
+
+
 def input_with_control_validator() -> None:
     def must_be_uppercase(value: str, control: Input) -> str | None:
         if value and value != value.upper():
@@ -517,6 +567,8 @@ input_demos = {
     "Input Validation": [
         input_with_lambda_validator,
         input_with_validator_collection,
+        input_with_prebuilt_validators,
+        input_pin_auto_submit,
         input_with_control_validator,
         input_with_validation_not_transient,
     ],

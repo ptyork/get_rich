@@ -64,10 +64,12 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             (path, control) for FileChooser. The callback may take fewer
             arguments. Return True to accept the answer and exit, or False to
             reject it and keep the control open.
-        - should_exit(control):
-            Called at the start of each loop iteration to check if the control
-            should exit early (e.g., for custom quit logic).
-            Return True to exit immediately, or False to continue.
+        - should_confirm(control):
+            Called after the control handles each key. Return True to confirm
+            as if the user had pressed the confirm key: validators and
+            on_confirm still run, so an invalid value shows its error and the
+            control stays open. Use it to submit as soon as the answer is
+            complete, such as the fourth digit of a PIN.
     """
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {}
@@ -95,7 +97,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         on_change: Callable[[Self], None] | None = None,
         on_key: Callable[[str, Self], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[[Self], bool] | None = None,
+        should_confirm: Callable[[Self], bool] | None = None,
     ) -> None:
         """Initialize the BaseControl.
 
@@ -117,31 +119,37 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 Control width. None = auto width, 0 = expand, >0 = fixed columns.
             transient (bool):
                 Whether to clear the control from the console after exit.
-            keybindings (dict[str, Sequence[str]] | None):
-                Optional key binding overrides, merged with the control's
-                defaults — unspecified actions keep their default keys.
-                See the specific control class for available action names.
-            styles (_BaseStyles | None):
-                Optional styles overrides. See _BaseStyles for defaults.
-            messages (BaseMessages | dict[str, Any] | None):
-                Optional shared message overrides. See _BaseMessages for defaults.
+            keybindings (Mapping[str, Sequence[str]] | None):
+                Key binding overrides, merged with the control's defaults:
+                actions you leave out keep their default keys. See each
+                control's `DEFAULT_KEYBINDINGS` for its action names.
+            styles (dict[str, Any] | None):
+                Style overrides. Each control documents its keys on the
+                Styles page.
+            messages (dict[str, Any] | None):
+                Message overrides. Each control documents its keys on the
+                Messages page.
             minimum_body_height (int):
                 Minimum body row budget used by controls that page/scroll.
-            before_run (Callable[[BaseControl], None] | None):
-                Optional callback before running the control.
-            after_run (Callable[[BaseControl], None] | None):
-                Optional callback after running the control.
-            on_change (Callable[[BaseControl], None] | None):
-                Optional callback when state changes.
-            on_key (Callable[[str, BaseControl], str | None] | None):
-                Optional callback for each key press. Return None to skip
-                default processing, or return a key string to process.
+            before_run (Callable[[Self], None] | None):
+                Called with the control once, before it is first drawn.
+            after_run (Callable[[Self], None] | None):
+                Called with the control once, after it closes.
+            on_change (Callable[[Self], None] | None):
+                Called with the control after its text, cursor or highlighted
+                item changes.
+            on_key (Callable[[str, Self], str | None] | None):
+                Called with each key name and the control, before the control
+                handles the key. Return None to swallow the key, or a key name
+                to handle instead.
             on_confirm (Callable[..., bool] | None):
-                Optional callback when the user confirms. It receives the
-                answer followed by the control (see the class docstring) and
-                returns False to keep the control open.
-            should_exit (Callable[[BaseControl], bool] | None):
-                Optional callback to determine if the control should exit.
+                Called when the user confirms, after validation passes, with
+                the answer followed by the control (see the class docstring).
+                Return False to keep the control open.
+            should_confirm (Callable[[Self], bool] | None):
+                Called with the control after it handles each key. Return True
+                to confirm without waiting for the confirm key; validators and
+                on_confirm still run.
         """
         self.console = console or Console()
         self.transient = transient
@@ -169,7 +177,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         self.on_change: Callable[[Any], None] | None = on_change
         self.on_key: Callable[[str, Any], str | None] | None = on_key
         self.on_confirm: Callable[..., bool] | None = on_confirm
-        self.should_exit: Callable[[Any], bool] | None = should_exit
+        self.should_confirm: Callable[[Any], bool] | None = should_confirm
 
         # Result storage and error state
         self.result: ResultT = cast(ResultT, None)
@@ -196,11 +204,11 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         return get_key_reader()
 
     ################################################################@##########
-    # INTERNAL: _should_exit_now
+    # INTERNAL: _should_confirm_now
     ################################################################@##########
-    def _should_exit_now(self) -> bool:
-        """Check shared early-exit callback hook."""
-        return bool(self.should_exit and self.should_exit(self))
+    def _should_confirm_now(self) -> bool:
+        """Ask the should_confirm hook whether to confirm now."""
+        return bool(self.should_confirm and self.should_confirm(self))
 
     ################################################################@##########
     # INTERNAL: _intercept_key
@@ -639,10 +647,6 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 auto_refresh=False,
             ) as live:
                 while True:
-                    if self._should_exit_now():
-                        self._cancel()
-                        break
-
                     key = key_reader.read_key()
                     if not key:
                         continue
@@ -670,7 +674,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                         self._cancel()
                         break
 
-                    if action == "confirm":
+                    if action == "confirm" or self._should_confirm_now():
                         if self._confirm():
                             self.result = self.value
                             confirmed = True

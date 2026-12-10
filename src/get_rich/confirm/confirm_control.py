@@ -56,7 +56,7 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
         on_change: Callable[["Confirm"], None] | None = None,
         on_key: Callable[[str, "Confirm"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["Confirm"], bool] | None = None,
+        should_confirm: Callable[["Confirm"], bool] | None = None,
     ) -> None:
         """Initialize a Confirm control.
 
@@ -99,7 +99,7 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         self.prompt_text = Text.from_markup(prompt)

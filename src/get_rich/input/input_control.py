@@ -62,7 +62,7 @@ class Input(BaseControl[str | None]):
         on_change: Callable[["Input"], None] | None = None,
         on_key: Callable[[str, "Input"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["Input"], bool] | None = None,
+        should_confirm: Callable[["Input"], bool] | None = None,
     ) -> None:
         """Initialize an Input control.
 
@@ -74,13 +74,20 @@ class Input(BaseControl[str | None]):
             mask_text (bool):
                 If True, render masked characters while preserving real value.
             multiline (bool):
-                If True, enable multiline editing in the buffer.
+                If True, Ctrl+J starts a new line and the control grows a line
+                at a time, inline after the prompt, like a chat message box.
+                It doesn't scroll, so it suits a few lines; use TextArea for
+                longer text in a fixed-size box.
             max_length (int | None):
                 Optional max character length for single-line mode.
             messages (InputMessages | dict[str, Any] | None):
                 Optional message/instruction overrides.
             validators (InputValidator | Sequence[InputValidator] | None):
-                Optional validation callback(s) run on confirm.
+                Run in order when the user confirms; the first failure is
+                shown and the control stays open. Each is called with the
+                value (and optionally the control) and returns None or True to
+                accept, False for the default message, or a message string.
+                See `get_rich.validators` for ready-made ones.
         """
         merged_styles = _merge_input_styles(styles)
 
@@ -99,7 +106,7 @@ class Input(BaseControl[str | None]):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         self.prompt_text = Text.from_markup(prompt)

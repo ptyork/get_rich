@@ -96,7 +96,7 @@ class TextArea(BaseControl[str | None]):
         on_change: Callable[["TextArea"], None] | None = None,
         on_key: Callable[[str, "TextArea"], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[["TextArea"], bool] | None = None,
+        should_confirm: Callable[["TextArea"], bool] | None = None,
     ) -> None:
         """Initialize a TextArea.
 
@@ -114,7 +114,11 @@ class TextArea(BaseControl[str | None]):
                 If True, text wraps and scrolls vertically (wrap mode). If False, text scrolls
                 horizontally per-line (horizontal-scroll mode). Defaults to True.
             validators (TextAreaValidator | Sequence[TextAreaValidator] | None):
-                Optional validation callback(s) invoked on confirm.
+                Run in order when the user confirms; the first failure is
+                shown and the control stays open. Each is called with the
+                value (and optionally the control) and returns None or True to
+                accept, False for the default message, or a message string.
+                See `get_rich.validators` for ready-made ones.
         """
         merged_styles = _merge_text_area_styles(styles)
 
@@ -134,7 +138,7 @@ class TextArea(BaseControl[str | None]):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         self.mask_text = mask_text

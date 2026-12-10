@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.1.2
+
+### Added
+
+- Ready-made validators for `Input` and `TextArea`: `Required`, `MinLength`,
+  `Regex`, `Email` and `Number` (with optional `minimum`, `maximum` and
+  `integer`). Each takes a custom `message`. All but `Required` accept an
+  empty value, so a field stays optional until `Required()` is added.
+- `should_confirm(control)` hook on every control. Return True to confirm
+  without waiting for the confirm key, for example on the fourth digit of a
+  PIN. Validators and `on_confirm` still run.
+- Hooks on `Dialog`: `before_run`, `after_run`, `on_change`, `on_key`,
+  `on_confirm` and `should_confirm`, each called with the dialog. They wrap
+  the controls' hooks: the dialog's `before_run` runs first and its
+  `after_run` last. The dialog's `on_confirm(values, dialog)` runs on Save
+  after every field passes, for checks across fields.
+- Logo and icon for the README and the docs site.
+
+### Changed
+
+- Controls inside a `Dialog` now get their `before_run` and `after_run`
+  calls, and their `result` is set before `after_run`. Before, both hooks
+  were silently skipped.
+
+### Fixed
+
+- A field's error inside a `Dialog` now clears on the next key, as it does
+  outside one. Before, it stayed on screen after the value was fixed.
+
+### Removed
+
+- `should_exit`. It cancelled the control and nothing used it; return the
+  cancel key from `on_key` to close a control early.
+
 ## 0.1.1
 
 ### Changed

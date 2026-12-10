@@ -20,6 +20,7 @@ from .input.input_styles import InputStyles
 from .chooser.multi_chooser_control import MultiChooser
 from .chooser.shortcut_chooser_control import ShortcutChooser
 from .key_reader import KeyReader, get_key_reader
+from .validators import Email, MinLength, Number, Regex, Required
 from .chooser.chooser_styles import (
     ChooserStyles,
     OCEAN_BLUE,
@@ -57,6 +58,12 @@ __all__ = [
     "TextAreaStyles",
     "get_key_reader",
     "KeyReader",
+    # Validators
+    "Required",
+    "MinLength",
+    "Regex",
+    "Email",
+    "Number",
     # Style presets
     "OCEAN_BLUE",
     "FOREST_GREEN",

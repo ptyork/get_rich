@@ -95,7 +95,7 @@ class Chooser(BaseControl[ChooserResultT]):
         on_change: Callable[[Self], None] | None = None,
         on_key: Callable[[str, Self], str | None] | None = None,
         on_confirm: Callable[..., bool] | None = None,
-        should_exit: Callable[[Self], bool] | None = None,
+        should_confirm: Callable[[Self], bool] | None = None,
     ) -> None:
         """
         Initialize a Chooser.
@@ -134,7 +134,7 @@ class Chooser(BaseControl[ChooserResultT]):
             on_change=on_change,
             on_key=on_key,
             on_confirm=on_confirm,
-            should_exit=should_exit,
+            should_confirm=should_confirm,
         )
 
         self.all_choices: list[Chooser.Choice] = []
