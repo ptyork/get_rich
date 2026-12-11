@@ -18,8 +18,8 @@ class InputMessages(BaseMessages, total=False):
     confirm_instructions: str
     """Confirmation instructions for footer."""
 
-    cancel_instructions: str
-    """Cancel instructions for footer."""
+    newline_instructions: str
+    """Hint for adding a line (TextArea, or Input with multiline), shown in a Dialog's footer."""
 
     footer_separator: str
     """Separator between footer parts."""
@@ -33,7 +33,7 @@ class _InputMessages(_BaseMessages):
     edit_instructions: str = ""
     nav_instructions: str = ""
     confirm_instructions: str = ""
-    cancel_instructions: str = ""
+    newline_instructions: str = "Ctrl+J New Line"
     footer_separator: str = " • "
     validation_failed: str = "Invalid input"
 

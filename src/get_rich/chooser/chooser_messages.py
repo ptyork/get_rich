@@ -20,6 +20,9 @@ class ChooserMessages(BaseMessages, total=False):
     confirm_instructions: str
     """Confirmation instructions for footer."""
 
+    toggle_instructions: str
+    """MultiChooser hint for checking and unchecking the highlighted item."""
+
     footer_separator: str
     """Separator between footer parts."""
 
@@ -41,6 +44,7 @@ class ChooserMessages(BaseMessages, total=False):
 class _ChooserMessages(_BaseMessages):
     nav_instructions: str = "↑↓ Navigate"
     confirm_instructions: str = "Enter Confirm"
+    toggle_instructions: str = "Space Toggle"
     footer_separator: str = " • "
     filter_label: str = "Filter: "
     min_selected_error: str = "Please select at least {min} items"

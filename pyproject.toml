@@ -1,7 +1,7 @@
 [project]
 name = "get-rich"
-version = "0.1.2"
-description = "Interactive terminal prompts for Python, built on Rich: choosers, text input, confirmations and dialogs"
+version = "0.2.0"
+description = "Interactive menus, prompts, and forms for Python — built on Rich"
 authors = [{ name = "Paul York", email = "paul@yorkfamily.com" }]
 readme = "README.md"
 requires-python = ">=3.10"
@@ -45,6 +45,7 @@ dependencies = [
 ]
 
 [project.scripts]
+get-rich = "get_rich.cli:main"
 get_rich = "get_rich.cli:main"
 
 [project.urls]
@@ -73,6 +74,8 @@ default-groups = ["dev", "docs"]
 [tool.hatch.build.targets.sdist]
 include = [
     "src/get_rich",
+    "tests",
+    "CHANGELOG.md",
 ]
 
 [tool.hatch.build.targets.wheel]

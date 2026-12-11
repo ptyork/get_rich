@@ -13,11 +13,15 @@ class BaseMessages(TypedDict, total=False):
     error_subtitle: str
     """Subtitle used for overlay error panels."""
 
+    cancel_instructions: str
+    """Footer hint for Esc, shown only while Esc cancels (see `cancellable`). In a Dialog it takes {button}, the label of the button Esc presses."""
+
 
 @dataclass
 class _BaseMessages:
     error_title: str = "Error"
     error_subtitle: str = "Press Any Key To Continue"
+    cancel_instructions: str = "Esc Cancel"
 
 
 def _merge_base_messages(

@@ -23,4 +23,6 @@ receives that `Chooser`, and one passed to a `MultiChooser` receives the
 
 ::: get_rich.FileChooser
 
+::: get_rich.Note
+
 ::: get_rich.BaseControl

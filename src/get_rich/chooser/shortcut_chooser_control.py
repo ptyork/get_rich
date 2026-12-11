@@ -11,7 +11,17 @@ from .chooser_styles import ChooserStyles
 
 
 class ShortcutChooser(Chooser):
-    """A chooser that allows selection via keyboard shortcuts (letters/numbers)."""
+    """One item from a list, picked by pressing its key.
+
+    Without `shortcut_keys` the items are numbered 1 to 9, then 0. A
+    shortcut moves the highlight; with `no_confirm=True` it also confirms.
+    `run()` returns `(choice, index)`, or `(None, None)` if cancelled.
+
+    Example:
+        >>> action, _ = ShortcutChooser(
+        ...     choices=["New", "Open", "Quit"], shortcut_keys=["n", "o", "q"], no_confirm=True
+        ... ).run()
+    """
 
     ################################################################@##########
     # INIT: __init__
@@ -36,14 +46,17 @@ class ShortcutChooser(Chooser):
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["ShortcutChooser"], None] | None = None,
         after_run: Callable[["ShortcutChooser"], None] | None = None,
         on_change: Callable[["ShortcutChooser"], None] | None = None,
         on_key: Callable[[str, "ShortcutChooser"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["ShortcutChooser"], bool] | None = None,
     ) -> None:
         """
@@ -77,6 +90,8 @@ class ShortcutChooser(Chooser):
             height=height,
             max_height=max_height,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             selected_index=selected_index,
             selected_value=selected_value,
             keybindings=keybindings,
@@ -85,6 +100,7 @@ class ShortcutChooser(Chooser):
             messages=messages,
             console=console,
             transient=transient,
+            cancellable=cancellable,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -97,8 +113,10 @@ class ShortcutChooser(Chooser):
         num_choices = len(self.all_choices)
 
         if shortcut_keys is None:
-            # Auto mode: use 1-9, 0 for choices
-            self.shortcut_keys = [str((i + 1) % 10) for i in range(num_choices)]
+            # Auto mode: use 1-9, 0 for up to the first 10 choices
+            self.shortcut_keys = [
+                str((i + 1) % 10) for i in range(min(num_choices, 10))
+            ]
         else:
             # Check for issues
             if self.strict_mode:
@@ -132,25 +150,14 @@ class ShortcutChooser(Chooser):
         )
 
     ################################################################@##########
-    # OVERRIDE: _render_choice_row
+    # OVERRIDE: _choice_text
     ################################################################@##########
-    def _render_choice_row(self, choice: Chooser.Choice) -> tuple[Text, str]:
-        """Render choice with shortcut prefix if present."""
-        if choice.shortcut_key:
-            # Render shortcut prefix
-            prefix = Text(choice.shortcut_key, style=self.styles.shortcut_prefix_style)
-            choice_text = Text.assemble(prefix, " ", choice.value)
-        else:
-            choice_text = choice.value
-
-        # Add caret and apply selection style if highlighted
-        if choice.is_highlighted:
-            caret = self.styles.selection_caret
-            final_text = Text.from_markup(f"{caret} {choice_text}")
-            final_text.stylize(self.styles.selection_style)
-            return final_text, self.styles.body_style
-        else:
-            return Text(f"  {choice_text}"), self.styles.body_style
+    def _choice_text(self, choice: Chooser.Choice) -> Text:
+        """The choice with its shortcut key in front, if it has one."""
+        if not choice.shortcut_key:
+            return choice.value.copy()
+        prefix = Text(choice.shortcut_key, style=self.styles.shortcut_prefix_style)
+        return Text.assemble(prefix, " ", choice.value)
 
     ################################################################@##########
     # OVERRIDE: _handle_other_key

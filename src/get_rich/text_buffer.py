@@ -72,6 +72,7 @@ class TextBuffer:
         multiline: bool = False,
         max_length: int | None = None,
         max_lines: int | None = None,
+        tab_size: int | None = None,
     ) -> None:
         """Initialize a TextBuffer.
 
@@ -82,13 +83,18 @@ class TextBuffer:
                 If True, buffer supports multiple lines. If False, newlines become spaces.
                 Defaults to False.
             max_length (int | None):
-                Maximum total character count. None means unlimited. Defaults to None.
+                Maximum length of the whole value, line breaks included. None means
+                unlimited. Defaults to None.
             max_lines (int | None):
                 Maximum number of lines. Only applies if multiline=True. Defaults to None.
+            tab_size (int | None):
+                If set to a positive integer, expand tab characters (`\\t`) to this many
+                spaces on assignment and insertion. None preserves literal tabs.
         """
         self.multiline = multiline
         self.max_length = max_length
         self.max_lines = max_lines
+        self.tab_size = tab_size
         self._lines: list[str] = [""]
         self.cursor_row = 0
         self.cursor_col = 0
@@ -107,10 +113,12 @@ class TextBuffer:
     @value.setter
     def value(self, new_value: str) -> None:
         """Set the full text content (auto-normalizes for single/multiline mode)."""
+        new_value = self._expand_tabs(new_value)
         if not self.multiline:
             lines = [self._normalize_single_line_text(new_value)]
         else:
-            lines = new_value.split("\n")
+            normalized = new_value.replace("\r\n", "\n").replace("\r", "\n")
+            lines = normalized.split("\n")
             if not lines:
                 lines = [""]
         self._lines = lines
@@ -177,21 +185,29 @@ class TextBuffer:
     # PUBLIC API: Text Insertion and Editing
     ################################################################@##########
 
+    def _total_length(self) -> int:
+        """Return total character length of value, including line breaks."""
+        return sum(len(line) for line in self._lines) + len(self._lines) - 1
+
     def insert_text(self, text: str) -> None:
         """Insert text at cursor position (handles newlines in multiline mode)."""
+        text = self._expand_tabs(text)
         if not self.multiline:
             text = self._normalize_single_line_text(text)
+        else:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
 
+        total_len = self._total_length() if self.max_length is not None else 0
         for char in text:
             if char == "\n" and self.multiline:
+                before_lines = len(self._lines)
                 self.insert_newline()
+                if self.max_length is not None and len(self._lines) > before_lines:
+                    total_len += 1
                 continue
 
-            if (
-                not self.multiline
-                and self.max_length is not None
-                and len(self._current_line()) >= self.max_length
-            ):
+            # max_length limits the whole value, line breaks included.
+            if self.max_length is not None and total_len >= self.max_length:
                 continue
 
             line = self._current_line()
@@ -199,12 +215,15 @@ class TextBuffer:
                 line[: self.cursor_col] + char + line[self.cursor_col :]
             )
             self.cursor_col += 1
+            total_len += 1
 
     def insert_newline(self) -> None:
         """Insert a line break at cursor position (multiline mode only)."""
         if not self.multiline:
             return
         if self.max_lines is not None and len(self._lines) >= self.max_lines:
+            return
+        if self.max_length is not None and self._total_length() >= self.max_length:
             return
         line = self._current_line()
         before = line[: self.cursor_col]
@@ -333,10 +352,11 @@ class TextBuffer:
         if len(key) > 1 and key not in NON_TEXT_KEYS and not self._is_modifier_combo_key(
             key
         ):
-            if any(char in key for char in ("\n", "\r")) or any(
-                char.isprintable() for char in key
-            ):
-                self.insert_text(key)
+            sanitized = "".join(
+                char for char in key if char in ("\n", "\r", "\t") or char.isprintable()
+            )
+            if sanitized:
+                self.insert_text(sanitized)
                 return True
         return False
 
@@ -347,6 +367,12 @@ class TextBuffer:
     def _current_line(self) -> str:
         """Get the line at the current cursor row."""
         return self._lines[self.cursor_row]
+
+    def _expand_tabs(self, text: str) -> str:
+        """Expand tab characters to spaces when tab_size is a positive integer."""
+        if self.tab_size is not None and self.tab_size > 0 and "\t" in text:
+            return text.replace("\t", " " * self.tab_size)
+        return text
 
     def _normalize_single_line_text(self, text: str) -> str:
         """Convert newline variants to a single space for single-line buffers."""
@@ -613,7 +639,7 @@ class TextBuffer:
 
         display_lines = self._lines
         if mask_text:
-            mask = styles.mask_char[:1] or "*"
+            mask = styles.mask_char[:1] or "•"
             display_lines = [mask * len(line) for line in self._lines]
 
         if not self.multiline:

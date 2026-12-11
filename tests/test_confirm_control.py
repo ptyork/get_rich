@@ -66,7 +66,7 @@ def test_tab_and_shift_tab_navigation():
 
 def test_cancel_returns_none_tuple():
     reader = FakeReader(["ESC"])
-    control = Confirm(prompt="Proceed?", choices=["Yes", "No"], console=fake_console())
+    control = Confirm(prompt="Proceed?", choices=["Yes", "No"], cancellable=True, console=fake_console())
 
     result = control.run(reader=reader)
 

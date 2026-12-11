@@ -5,6 +5,7 @@ from .shortcut_chooser_control import ShortcutChooser
 from .chooser_messages import ChooserMessages
 from .chooser_styles import (
     ChooserStyles,
+    ThemeStyles,
     OCEAN_BLUE,
     FOREST_GREEN,
     SUNSET_ORANGE,
@@ -15,6 +16,19 @@ from .chooser_styles import (
     TERMINAL_CLASSIC,
     MIDNIGHT_BLUE,
     CREAMSICLE,
+    PAPER,
+    DRACULA,
+    NORD,
+    GRUVBOX_DARK,
+    GRUVBOX_LIGHT,
+    SOLARIZED_DARK,
+    SOLARIZED_LIGHT,
+    CATPPUCCIN_MOCHA,
+    CATPPUCCIN_LATTE,
+    TOKYO_NIGHT,
+    MONOKAI,
+    ONE_DARK,
+    THEMES,
 )
 
 __all__ = [
@@ -34,4 +48,18 @@ __all__ = [
     "TERMINAL_CLASSIC",
     "MIDNIGHT_BLUE",
     "CREAMSICLE",
+    "PAPER",
+    "DRACULA",
+    "NORD",
+    "GRUVBOX_DARK",
+    "GRUVBOX_LIGHT",
+    "SOLARIZED_DARK",
+    "SOLARIZED_LIGHT",
+    "CATPPUCCIN_MOCHA",
+    "CATPPUCCIN_LATTE",
+    "TOKYO_NIGHT",
+    "MONOKAI",
+    "ONE_DARK",
+    "THEMES",
+    "ThemeStyles",
 ]

@@ -104,9 +104,9 @@ def test_multiline_can_remap_enter_to_newline_and_ctrl_enter_to_confirm():
     assert result == "hi\nthere"
 
 
-def test_cancel_returns_none():
+def test_cancel_returns_none_when_cancellable():
     reader = FakeReader(["ESC"])
-    control = Input(prompt="Cancel me", console=fake_console())
+    control = Input(prompt="Cancel me", cancellable=True, console=fake_console())
 
     result = control.run(reader=reader)
 
@@ -161,6 +161,25 @@ def test_validator_collection_supports_value_and_control_callbacks():
 
     assert result == "abc"
     assert calls
+
+
+def test_on_confirm_message_becomes_the_error_and_next_key_is_typed():
+    def make():
+        return Input(
+            prompt="User",
+            on_confirm=lambda value: "Taken" if value == "bob" else True,
+            console=fake_console(),
+        )
+
+    control = make()
+    for key in "bob":
+        control._handle_key(key)
+    assert control._confirm() is False
+    assert control._error_message == "Taken"
+
+    # Shown under the control, so the key that clears it is also typed.
+    keys = ["b", "o", "b", "ENTER", "BACKSPACE", "x", "ENTER"]
+    assert make().run(reader=FakeReader(keys)) == "box"
 
 
 def test_on_confirm_can_reject_once_then_accept():
@@ -251,9 +270,9 @@ def test_non_transient_keeps_only_final_accepted_render():
     assert "|" not in output
 
 
-def test_cancel_ignored_when_not_transient():
-    reader = FakeReader(["ESC", "CTRL_C", "h", "i", "ENTER"])
-    control = Input(prompt="Test", transient=False, console=fake_console())
+def test_esc_is_ignored_by_default_so_input_always_returns_an_answer():
+    reader = FakeReader(["ESC", "h", "i", "ENTER"])
+    control = Input(prompt="Test", console=fake_console())
 
     result = control.run(reader=reader)
 
@@ -276,7 +295,7 @@ def test_base_overlay_messages_are_merged_from_input_messages():
 
 def test_accepted_render_has_no_caret():
     control = Input(prompt="Name", default_value="hello", console=fake_console())
-    control._show_caret = False
+    control.is_active = False  # as after the answer is accepted
 
     line = control._render_input_line()
 
@@ -296,7 +315,7 @@ def test_mask_text_hides_value_in_rendered_line():
     line = control._render_input_line()
 
     assert "secret" not in line.plain
-    assert line.plain.startswith("Password> ******")
+    assert line.plain.startswith("Password> ••••••")
 
 
 def test_mask_text_still_returns_real_value():
@@ -437,3 +456,35 @@ def test_should_confirm_still_runs_validators_and_on_confirm():
     keys = ["1", "2", "a", "4"] + ["BACKSPACE"] * 4 + ["0"] * 4 + ["BACKSPACE"] * 4 + ["1", "2", "3", "4"]
     assert control.run(reader=FakeReader(keys)) == "1234"
     assert seen == ["0000", "1234"]
+
+
+def test_custom_mask_char_is_applied():
+    control = Input(
+        prompt="PIN",
+        default_value="1234",
+        mask_text=True,
+        styles={"mask_char": "*"},
+        console=fake_console(),
+    )
+    rendered = control._render_input_line()
+    assert "****" in rendered.plain
+    assert "••••" not in rendered.plain
+
+
+def test_prompt_preserves_rich_markup():
+    console = Console(file=StringIO(), force_terminal=True, color_system="standard", width=80)
+    control = Input(prompt="[red]Danger[/red]", console=console)
+    line = control._render_input_line()
+    assert any("red" in str(span.style) for span in line.spans)
+
+
+def test_invalid_markup_in_error_message_does_not_crash():
+    control = Input(
+        prompt="Pattern",
+        validators=lambda v: "Unclosed [/] bracket" if not v else None,
+        console=fake_console(),
+    )
+    assert control._confirm() is False
+    # Rendering must succeed without raising MarkupError
+    control.console.print(control._render())
+    assert "Unclosed [/] bracket" in control.console.file.getvalue()

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from ..base_styles import BaseStyles, _BaseStyles
 from ..text_styles import TextEditingStyles, _TextEditingStyles
+
+if TYPE_CHECKING:
+    from ..chooser.chooser_styles import ChooserStyles
 
 
 class InputStyles(TextEditingStyles, BaseStyles, total=False):
@@ -33,7 +36,7 @@ class _InputStyles(_TextEditingStyles, _BaseStyles):
 
 
 def _merge_input_styles(
-    user_styles: InputStyles | dict[str, Any] | None = None,
+    user_styles: InputStyles | ChooserStyles | dict[str, Any] | None = None,
 ) -> _InputStyles:
     """Merge user styles with defaults."""
     if user_styles:

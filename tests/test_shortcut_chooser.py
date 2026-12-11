@@ -272,3 +272,15 @@ def test_shortcut_chooser_on_confirm_with_no_confirm():
 
     assert chooser.run(reader=FakeReader(["2", "3"])) == ("c", 2)
     assert calls == [("b", 1), ("c", 2)]
+
+
+def test_shortcut_chooser_auto_mode_caps_shortcuts_at_ten_choices():
+    choices = [f"Item {i}" for i in range(12)]
+    chooser = ShortcutChooser(choices=choices, no_confirm=True, console=fake_console())
+
+    # Pressing "1" must select Item 0, not Item 10
+    assert chooser.shortcut_key_to_index["1"] == 0
+    assert chooser.shortcut_key_to_index["0"] == 9
+    assert chooser.all_choices[10].shortcut_key is None
+    assert chooser.all_choices[11].shortcut_key is None
+    assert chooser.run(reader=FakeReader(["1"])) == ("Item 0", 0)

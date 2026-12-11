@@ -9,24 +9,19 @@ from rich.text import Text
 
 from ..base_control import BaseControl, _BodyRenderSpace
 from ..text_buffer import TextBuffer, TextBufferStyle
-from ..text_control_utils import invoke_with_supported_args
 from .chooser_messages import ChooserMessages, _ChooserMessages, _merge_messages
 from .chooser_styles import ChooserStyles, _ChooserStyles, _merge_styles
 
-
-# TODO:
-#   - Add support for multiple columns (automatic up to specified max_cols)
-#   - Add tabular layouts using Craftable library with column defs and headers
 
 if TYPE_CHECKING:
     from typing_extensions import Self
     from typing_extensions import TypeVar as _TypeVarWithDefault
 
-    # Chooser's result type; MultiChooser narrows it. The default lets type
-    # checkers treat a plain `Chooser(...)` as `Chooser[tuple[str, int] | ...]`.
+    # Chooser's result type; subclasses like MultiChooser and FileChooser narrow it.
+    # The default lets type checkers treat a plain `Chooser(...)` as
+    # `Chooser[tuple[str, int] | tuple[None, None]]`.
     ChooserResultT = _TypeVarWithDefault(
         "ChooserResultT",
-        bound=tuple[Any, Any],
         default=tuple[str, int] | tuple[None, None],
     )
 else:
@@ -34,13 +29,21 @@ else:
 
 
 class Chooser(BaseControl[ChooserResultT]):
-    """A scrollable inline chooser widget using Rich."""
+    """One item from a list that scrolls.
+
+    `run()` returns `(choice, index)`, or `(None, None)` if cancelled with
+    Esc. Choices may contain Rich markup; the returned value is the plain
+    text. `enable_filtering=True` narrows the list as the user types.
+
+    Example:
+        >>> color, index = Chooser(choices=["Red", "Green", "Blue"]).run()
+    """
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
         "up": ["UP_ARROW"],
         "down": ["DOWN_ARROW"],
         "confirm": ["ENTER"],
-        "cancel": ["ESC", "CTRL_C"],
+        "cancel": ["ESC"],
         "home": ["HOME"],
         "end": ["END"],
         "page_up": ["PAGE_UP"],
@@ -48,6 +51,13 @@ class Chooser(BaseControl[ChooserResultT]):
         "backspace": ["BACKSPACE"],
         "select": ["SPACE"],
     }
+
+    # Defaults for the selection-marker styles, used when they're None.
+    SHOW_SELECTION_MARKERS = False
+    SELECTED_MARKER = "●"
+    UNSELECTED_MARKER = "○"
+    SELECTED_MARKER_ASCII = "(*)"
+    UNSELECTED_MARKER_ASCII = "( )"
 
     SCROLL_TOP_OFFSET = 3
     MIN_VISIBLE_WHEN_SCROLLING = SCROLL_TOP_OFFSET + 2
@@ -86,7 +96,10 @@ class Chooser(BaseControl[ChooserResultT]):
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Chooser
@@ -94,7 +107,7 @@ class Chooser(BaseControl[ChooserResultT]):
         after_run: Callable[[Self], None] | None = None,
         on_change: Callable[[Self], None] | None = None,
         on_key: Callable[[str, Self], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[[Self], bool] | None = None,
     ) -> None:
         """
@@ -124,9 +137,12 @@ class Chooser(BaseControl[ChooserResultT]):
             height=height,
             max_height=max_height,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             styles=merged_styles,
             messages=messages,
             transient=transient,
+            cancellable=cancellable,
             keybindings=keybindings,
             minimum_body_height=self.MIN_VISIBLE_WHEN_SCROLLING,
             before_run=before_run,
@@ -236,21 +252,23 @@ class Chooser(BaseControl[ChooserResultT]):
                 self.highlighted_choice = None
 
     ################################################################@##########
-    # VIRTUAL: _validate_selection
-    ################################################################@##########
-    def _validate_selection(self) -> str | None:
-        """Validate the current selection. Return error message or None.
-
-        Override in subclasses to add validation logic.
-        """
-        return None
-
-    ################################################################@##########
     # VIRTUAL: _handle_other_key
     ################################################################@##########
     def _handle_other_key(self, key: str) -> bool:
         """Handle any remaining keys. Can be overridden by subclasses."""
         return False
+
+    ################################################################@##########
+    # OVERRIDE: _intercept_key
+    ################################################################@##########
+    def _intercept_key(self, key: str) -> str | None:
+        """Esc first clears typed filter text; only the next Esc cancels."""
+        intercepted = super()._intercept_key(key)
+        if intercepted in self.keybindings.get("cancel", []) and self.filter_text:
+            self.filter_text = ""
+            self._filter_choices()
+            return None
+        return intercepted
 
     ################################################################@##########
     # INTERNAL: _handle_filter_key
@@ -314,6 +332,19 @@ class Chooser(BaseControl[ChooserResultT]):
             table.add_row(header_table)
 
     ################################################################@##########
+    def _selection_style(self) -> str:
+        """The highlight for the control's state: active or inactive."""
+        if self.is_active:
+            return self.styles.selection_style
+        return self.styles.inactive_selection_style
+
+    ################################################################@##########
+    # OVERRIDE: _key_hints
+    ################################################################@##########
+    def _key_hints(self) -> list[str]:
+        return [self.messages.nav_instructions]
+
+    ################################################################@##########
     # VIRTUAL: _get_footer_renderable
     ################################################################@##########
     def _get_footer_renderable(self) -> RenderableType | None:
@@ -337,16 +368,64 @@ class Chooser(BaseControl[ChooserResultT]):
         Returns:
             tuple of (Text to display, style for the row)
         """
-        if choice.is_highlighted:
-            caret = self.styles.selection_caret
-            choice_text = Text.from_markup(
-                f"{caret} {choice.value.markup}",
-                style=self.styles.selection_style,
+        styles = self.styles
+        show_markers = (
+            self.SHOW_SELECTION_MARKERS
+            if styles.show_selection_markers is None
+            else styles.show_selection_markers
+        )
+        chosen = self._is_chosen(choice)
+
+        # The caret marks the cursor, so it shows only while active. When
+        # inactive, the markers show the answer; without them, the caret stays
+        # on it so the answer never rests on the highlight style alone.
+        caret = styles.selection_caret
+        show_caret = choice.is_highlighted and (self.is_active or not show_markers)
+        row = Text(caret if show_caret else " " * Text(caret).cell_len)
+        row.append(" ")
+
+        if show_markers:
+            ascii_fallback = (
+                self.console.legacy_windows
+                or not self.console.encoding.lower().startswith("utf")
             )
-            return choice_text, self.styles.body_style
-        else:
-            choice_text = Text.from_markup(f"  {choice.value.markup}")
-            return choice_text, self.styles.body_style
+            default_selected = self.SELECTED_MARKER_ASCII if ascii_fallback else self.SELECTED_MARKER
+            default_unselected = (
+                self.UNSELECTED_MARKER_ASCII if ascii_fallback else self.UNSELECTED_MARKER
+            )
+            selected = default_selected if styles.selected_marker is None else styles.selected_marker
+            unselected = (
+                default_unselected if styles.unselected_marker is None else styles.unselected_marker
+            )
+            selected_text = Text(selected)
+            unselected_text = Text(unselected)
+            width = max(selected_text.cell_len, unselected_text.cell_len)
+            marker_text = selected_text if chosen else unselected_text
+            pad = max(0, width - marker_text.cell_len)
+            row.append(marker_text.plain + (" " * (pad + 1)))
+
+        row.append_text(self._choice_text(choice))
+        # Returned as the table row's style, so the highlight also covers the
+        # padding out to the control's full width, not just the text.
+        if self.is_active and choice.is_highlighted:
+            return row, f"{styles.body_style} {styles.selection_style}".strip()
+        if not self.is_active and chosen:
+            return row, f"{styles.body_style} {styles.inactive_selection_style}".strip()
+        return row, styles.body_style
+
+    ################################################################@##########
+    # VIRTUAL: _choice_text
+    ################################################################@##########
+    def _choice_text(self, choice: Choice) -> Text:
+        """The choice's own text, without caret or marker. Override to decorate it."""
+        return choice.value.copy()
+
+    ################################################################@##########
+    # VIRTUAL: _is_chosen
+    ################################################################@##########
+    def _is_chosen(self, choice: Choice) -> bool:
+        """Whether the choice is part of the answer: the highlighted one, for a Chooser."""
+        return choice.is_highlighted
 
     ################################################################@##########
     # OVERRIDE: _render_body
@@ -354,8 +433,12 @@ class Chooser(BaseControl[ChooserResultT]):
     def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         display_choices = self._get_display_choices()
 
-        if display_choices and self.highlighted_choice in display_choices:
-            self._highlighted_index = display_choices.index(self.highlighted_choice)
+        if display_choices and self.highlighted_choice is not None:
+            match_idx = next(
+                (i for i, c in enumerate(display_choices) if c is self.highlighted_choice),
+                None,
+            )
+            self._highlighted_index = match_idx if match_idx is not None else 0
         else:
             self._highlighted_index = 0
 
@@ -363,21 +446,24 @@ class Chooser(BaseControl[ChooserResultT]):
 
         body_width = None
         if self.width is not None and self.width > 0:
-            body_width = self.width - (4 if self.frame_styles.show_border else 0)
+            body_width = max(1, self.width - (4 if self.frame_styles.show_border else 0))
 
-        title_width = (len(self.title_text) + 2) if self.title_text else 0
+        title_width = (self.title_text.cell_len + 2) if self.title_text else 0
 
-        # Create and populate the choices table
+        # Create and populate the choices table. It always expands: Rich still
+        # measures it at its natural width, so it doesn't make the chooser any
+        # wider, but it fills the frame when a title, header or footer is wider.
         choices_table = Table(
             style=self.frame_styles.body_style,
             padding=self.styles.option_padding,
             collapse_padding=True,
             show_edge=False,
             show_header=False,
-            expand=self.width == 0,
-            min_width=title_width,
+            expand=True,
         )
-        choices_table.add_column(width=body_width, no_wrap=True)
+        # The title's minimum goes on the column: a table's own min_width also
+        # caps how far Rich lets it expand, which cut the highlight short.
+        choices_table.add_column(width=body_width, min_width=title_width or None, no_wrap=True)
 
         self._render_body_top_row(choices_table)
 
@@ -488,9 +574,11 @@ class Chooser(BaseControl[ChooserResultT]):
                 if filter_lower in choice.value.plain.lower()
             ]
 
-        # Adjust filtered index to match selected choice
+        # Adjust filtered index to match selected choice (by identity so duplicate labels work)
         display_choices = self._get_display_choices()
-        if self.highlighted_choice and self.highlighted_choice in display_choices:
+        if self.highlighted_choice is not None and any(
+            c is self.highlighted_choice for c in display_choices
+        ):
             pass
         elif display_choices:
             self.highlighted_choice = display_choices[0]
@@ -562,14 +650,15 @@ class Chooser(BaseControl[ChooserResultT]):
         self.result = cast(ChooserResultT, (None, None))
 
     def _confirm(self) -> bool:
-        error = self._validate_selection()
+        error = self._validate()
         if error:
             self._error_message = error
             return False
 
-        if self.on_confirm:
-            if not invoke_with_supported_args(self.on_confirm, *self.value, self):
-                return False
+        answer = self.value
+        args = answer if isinstance(answer, tuple) else (answer,)
+        if not self._run_on_confirm(*args):
+            return False
 
         self._error_message = None
         self._set_confirmed_result()

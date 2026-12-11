@@ -8,7 +8,7 @@ from rich.table import Table
 from rich.text import Text
 
 from ..base_control import BaseControl, _BodyRenderSpace
-from ..text_control_utils import invoke_with_supported_args
+from ..chooser.chooser_styles import ChooserStyles
 from .confirm_messages import (
     ConfirmMessages,
     _ConfirmMessages,
@@ -18,15 +18,25 @@ from .confirm_styles import ConfirmStyles, _ConfirmStyles, _merge_confirm_styles
 
 
 class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
-    """A horizontal single-choice prompt control."""
+    """One of a row of answers after a prompt, such as Yes / No.
 
+    `run()` returns `(choice, index)`, or `(None, None)` if cancelled (only
+    possible with `cancellable=True`). Left and Right, or Tab, move between
+    the choices.
+
+    Example:
+        >>> answer, index = Confirm(prompt="Delete?", choices=["Yes", "No"], default_index=1).run()
+    """
+
+    # Answer the question: Esc doesn't cancel unless cancellable=True.
+    CANCELLABLE = False
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
         "left": ["LEFT_ARROW", "UP_ARROW", "SHIFT_TAB"],
         "right": ["RIGHT_ARROW", "DOWN_ARROW", "TAB"],
         "home": ["HOME"],
         "end": ["END"],
         "confirm": ["ENTER"],
-        "cancel": ["ESC", "CTRL_C"],
+        "cancel": ["ESC"],
     }
 
     ################################################################@##########
@@ -35,7 +45,7 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
     def __init__(
         self,
         *,
-        prompt: str,
+        prompt: str = "",
         choices: Sequence[str],
         default_index: int = 0,
         wrap_navigation: bool = True,
@@ -47,15 +57,18 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
         # height is managed internally by Confirm (always one-row body)
         # max_height is managed internally by Confirm (always one-row body)
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
-        styles: ConfirmStyles | dict[str, Any] | None = None,
+        styles: ConfirmStyles | ChooserStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Confirm
         before_run: Callable[["Confirm"], None] | None = None,
         after_run: Callable[["Confirm"], None] | None = None,
         on_change: Callable[["Confirm"], None] | None = None,
         on_key: Callable[[str, "Confirm"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["Confirm"], bool] | None = None,
     ) -> None:
         """Initialize a Confirm control.
@@ -63,7 +76,8 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
         Args:
             prompt (str):
                 Prompt text rendered before choices. Include any prompt marker
-                characters directly in this string.
+                characters directly in this string. Hidden inside a Dialog
+                that labels the control.
             choices (Sequence[str]):
                 Choice labels rendered horizontally. Labels support Rich markup.
             default_index (int):
@@ -90,9 +104,12 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
             header_text=header_text,
             footer_text=footer_text,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             styles=merged_styles,
             messages=messages,
             transient=transient,
+            cancellable=cancellable,
             keybindings=keybindings,
             before_run=before_run,
             after_run=after_run,
@@ -115,7 +132,6 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
         self.footer_parts: list[str] = [
             self.messages.nav_instructions,
             self.messages.confirm_instructions,
-            self.messages.cancel_instructions,
         ]
         self.footer_parts = [part for part in self.footer_parts if part]
 
@@ -149,20 +165,27 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
         padding = " " * self.styles.choice_padding
         rendered = Text()
 
-        choice_body = Text()
-        if is_highlighted:
-            choice_body.append(self.styles.selected_prefix)
+        # The arrows mark the cursor, so they show only while active; an
+        # inactive control marks its answer with ( ) instead.
+        if not is_highlighted:
+            prefix, suffix = self.styles.unselected_prefix, self.styles.unselected_suffix
+        elif self.is_active:
+            prefix, suffix = self.styles.selected_prefix, self.styles.selected_suffix
         else:
-            choice_body.append(self.styles.unselected_prefix)
+            prefix, suffix = self.styles.inactive_selected_prefix, self.styles.inactive_selected_suffix
+        choice_body = Text(prefix)
         choice_body.append(padding)
         choice_body.append_text(choice.copy())
         choice_body.append(padding)
-        if is_highlighted:
-            choice_body.append(self.styles.selected_suffix)
-        else:
-            choice_body.append(self.styles.unselected_suffix)
+        choice_body.append(suffix)
         choice_body.stylize(
-            self.styles.selection_style if is_highlighted else self.styles.choice_style
+            (
+                self.styles.selection_style
+                if self.is_active
+                else self.styles.inactive_selection_style
+            )
+            if is_highlighted
+            else self.styles.choice_style
         )
         rendered.append_text(choice_body)
 
@@ -193,7 +216,7 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
             table.add_column()
 
         line = Text(style=self.frame_styles.body_style)
-        if self.prompt_text.plain:
+        if self._show_label and self.prompt_text.plain:
             prompt = self.prompt_text.copy()
             prompt.stylize(self.styles.prompt_style)
             line.append_text(prompt)
@@ -208,6 +231,12 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
 
         table.add_row(line)
         return table
+
+    ################################################################@##########
+    # OVERRIDE: _key_hints
+    ################################################################@##########
+    def _key_hints(self) -> list[str]:
+        return [self.messages.choose_instructions]
 
     ################################################################@##########
     # OVERRIDE: _handle_key
@@ -248,17 +277,8 @@ class Confirm(BaseControl[tuple[str, int] | tuple[None, None]]):
     def _confirm(self) -> bool:
         selected_value = self.highlighted_choice.plain
 
-        if self.on_confirm:
-            accepted = bool(
-                invoke_with_supported_args(
-                    self.on_confirm,
-                    selected_value,
-                    self.highlighted_index,
-                    self,
-                )
-            )
-            if not accepted:
-                return False
+        if not self._run_on_confirm(selected_value, self.highlighted_index):
+            return False
 
         self.result = (selected_value, self.highlighted_index)
         self._error_message = None

@@ -4,8 +4,19 @@ import inspect
 from collections.abc import Callable, Sequence
 from typing import Any
 
+from rich.errors import MarkupError
+from rich.text import Text
+
 ValidatorResult = bool | str | None
 ValidatorCallback = Callable[..., ValidatorResult]
+
+
+def safe_from_markup(text: str, *, style: str = "") -> Text:
+    """Parse Rich markup, falling back to plain Text if brackets are invalid."""
+    try:
+        return Text.from_markup(text, style=style)
+    except MarkupError:
+        return Text(text, style=style)
 
 
 def normalize_validators(

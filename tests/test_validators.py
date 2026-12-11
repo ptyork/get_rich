@@ -124,5 +124,6 @@ def test_input_shows_first_failing_validator_then_accepts():
 def test_text_area_required_rejects_whitespace_lines():
     control = TextArea(validators=Required(), console=fake_console())
 
-    keys = [" ", "CTRL_J", "ENTER", "BACKSPACE", "BACKSPACE", "h", "i", "ENTER"]
+    # The first key after the error only dismisses its overlay.
+    keys = [" ", "CTRL_J", "ENTER", "x", "BACKSPACE", "BACKSPACE", "h", "i", "ENTER"]
     assert control.run(reader=FakeReader(keys)) == "hi"

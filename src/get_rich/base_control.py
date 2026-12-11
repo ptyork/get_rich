@@ -7,6 +7,7 @@ from docstring_inheritance import GoogleDocstringInheritanceInitMeta
 from rich.align import Align
 from rich.console import Console, RenderableType
 from rich.live import Live
+from rich.measure import Measurement
 from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
@@ -14,6 +15,7 @@ from rich.text import Text
 from .base_messages import BaseMessages, _BaseMessages, _merge_base_messages
 from .base_styles import _BaseStyles
 from .key_reader import KeyReader, get_key_reader
+from .text_control_utils import invoke_with_supported_args, safe_from_markup
 
 if TYPE_CHECKING:
     from typing_extensions import Self
@@ -63,7 +65,8 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             ShortcutChooser, (values, indices, control) for MultiChooser, and
             (path, control) for FileChooser. The callback may take fewer
             arguments. Return True to accept the answer and exit, or False to
-            reject it and keep the control open.
+            reject it and keep the control open. Return a string to reject it
+            and show that string as the control's error.
         - should_confirm(control):
             Called after the control handles each key. Return True to confirm
             as if the user had pressed the confirm key: validators and
@@ -73,6 +76,9 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
     """
 
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {}
+    CANCELLABLE: bool = True
+    # False for a control that only shows something, like Note: a Dialog skips it.
+    FOCUSABLE: bool = True
 
     ################################################################@##########
     # INIT: __init__
@@ -87,7 +93,10 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: _BaseStyles | None = None,
         messages: BaseMessages | dict[str, Any] | None = None,
@@ -96,7 +105,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         after_run: Callable[[Self], None] | None = None,
         on_change: Callable[[Self], None] | None = None,
         on_key: Callable[[str, Self], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[[Self], bool] | None = None,
     ) -> None:
         """Initialize the BaseControl.
@@ -111,14 +120,28 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             footer_text (str | Text | None):
                 Optional frame footer content.
             height (int | None):
-                Absolute control height including frame chrome. If set,
-                body rows are padded to satisfy this height.
+                Control height in rows, including the frame. None = as tall
+                as the content, 0 = fill the terminal, >0 = fixed rows (the
+                body is padded to fill them). Never taller than the terminal.
             max_height (int | None):
-                Maximum height constraint used when height is not set.
+                Most rows the control may use when height is None. Longer
+                lists scroll. The terminal's height is always a limit too.
             width (int | None):
-                Control width. None = auto width, 0 = expand, >0 = fixed columns.
+                Control width. None = as wide as the content, 0 = fill the
+                terminal, >0 = fixed columns.
+            min_width (int | None):
+                Narrowest the control may be when width is None, so it
+                doesn't shrink or jump around as its content changes.
+            max_width (int | None):
+                Widest the control may be when width is None. Longer text
+                scrolls or is cut short, as it would at a fixed width.
             transient (bool):
                 Whether to clear the control from the console after exit.
+            cancellable (bool | None):
+                Whether Esc cancels the control (run() then returns None).
+                None uses the control's default: choosers can be cancelled;
+                Input, TextArea and Confirm can't, so they always return an
+                answer. Ctrl+C always raises KeyboardInterrupt.
             keybindings (Mapping[str, Sequence[str]] | None):
                 Key binding overrides, merged with the control's defaults:
                 actions you leave out keep their default keys. See each
@@ -142,10 +165,11 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 Called with each key name and the control, before the control
                 handles the key. Return None to swallow the key, or a key name
                 to handle instead.
-            on_confirm (Callable[..., bool] | None):
+            on_confirm (Callable[..., bool | str] | None):
                 Called when the user confirms, after validation passes, with
                 the answer followed by the control (see the class docstring).
-                Return False to keep the control open.
+                Return False to keep the control open, or a string to keep it
+                open and show that string as the error.
             should_confirm (Callable[[Self], bool] | None):
                 Called with the control after it handles each key. Return True
                 to confirm without waiting for the confirm key; validators and
@@ -167,6 +191,9 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         self.height = height
         self.max_height = max_height
         self.width = width
+        self.min_width = min_width
+        self.max_width = max_width
+        self.cancellable = self.CANCELLABLE if cancellable is None else cancellable
         self.frame_styles = styles or _BaseStyles()
         self.base_messages: _BaseMessages = _merge_base_messages(messages)
         self.minimum_body_height = max(1, minimum_body_height)
@@ -176,12 +203,16 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         self.after_run: Callable[[Any], None] | None = after_run
         self.on_change: Callable[[Any], None] | None = on_change
         self.on_key: Callable[[str, Any], str | None] | None = on_key
-        self.on_confirm: Callable[..., bool] | None = on_confirm
+        self.on_confirm: Callable[..., bool | str] | None = on_confirm
         self.should_confirm: Callable[[Any], bool] | None = should_confirm
 
         # Result storage and error state
         self.result: ResultT = cast(ResultT, None)
         self._error_message: str | None = None
+
+        # A Dialog turns these off when it draws the label and key hints itself.
+        self._show_label = True
+        self._show_footer = True
 
     ################################################################@##########
     # INTERNAL: _merge_keybindings
@@ -202,6 +233,24 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
     ################################################################@##########
     def _get_reader(self) -> KeyReader:
         return get_key_reader()
+
+    ################################################################@##########
+    # INTERNAL: _resolved_height
+    ################################################################@##########
+    def _resolved_height(self) -> tuple[int | None, bool]:
+        """The rows this control may use, and whether to pad out to them.
+
+        Never more than the terminal's height, so a long list scrolls instead
+        of running off the screen. height=0 fills the terminal.
+        """
+        terminal_height = self.console.height
+        if self.height == 0:
+            return terminal_height, True
+        if self.height is not None:
+            return min(self.height, terminal_height), True
+        if self.max_height is not None:
+            return min(self.max_height, terminal_height), False
+        return terminal_height, False
 
     ################################################################@##########
     # INTERNAL: _should_confirm_now
@@ -226,10 +275,10 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         """Handle common key actions shared across controls.
 
         Returns:
-            "cancel" when transient controls should exit on cancel keys,
-            otherwise None.
+            "cancel" when the control is cancellable and the key is a cancel
+            key, otherwise None.
         """
-        if key in self.keybindings.get("cancel", []) and self.transient:
+        if key in self.keybindings.get("cancel", []) and self.cancellable:
             return "cancel"
         return None
 
@@ -253,10 +302,10 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             title_width = 0
         else:
             border_width = 4 if show_border else 0
-            title_width = (len(title) + 2) if title else 0
+            title_width = (title.cell_len + 2) if title else 0
             body_width = None
             if width is not None and width > 0:
-                body_width = width - border_width
+                body_width = max(1, width - border_width)
             expand = width == 0
 
         return _FrameLayout(
@@ -287,13 +336,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             border_width = 4 if self.frame_styles.show_border else 0
             body_width = max(1, self.console.width - border_width)
 
-        absolute_height: int | None
-        if self.height is not None:
-            absolute_height = self.height
-        elif self.max_height is not None:
-            absolute_height = self.max_height
-        else:
-            absolute_height = None
+        absolute_height, _ = self._resolved_height()
 
         if absolute_height is None:
             body_height = -1
@@ -305,14 +348,20 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 reserved_rows += 1
             if self.frame_styles.error_mode == "below" and self._error_message:
                 reserved_rows += 1
-            if not self.frame_styles.show_border and self.title_text:
+            if not self.frame_styles.show_border and self.title_text and self._show_label:
                 reserved_rows += 1
-            if (
-                header
-                and self.frame_styles.header_location.startswith("inside_")
-                and "top" in self.frame_styles.header_location
-            ):
-                reserved_rows += 1
+            if header and "top" in self.frame_styles.header_location:
+                # A header can be several lines, and long lines wrap.
+                header_wrap_width = (
+                    body_width
+                    if self.frame_styles.header_location.startswith("inside_")
+                    else (
+                        self.width
+                        if (self.width is not None and self.width > 0)
+                        else max(1, self.console.width)
+                    )
+                )
+                reserved_rows += len(header.wrap(self.console, max(1, header_wrap_width)))
 
             body_height = max(1, absolute_height - reserved_rows)
 
@@ -427,7 +476,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         # Rich's Table is append-only, so we build these separately and wrap.
         pre_rows: list[Text] = []
 
-        if not self.frame_styles.show_border and self.title_text:
+        if not self.frame_styles.show_border and self.title_text and self._show_label:
             title_row = self.title_text.copy()
             title_row.style = self.frame_styles.header_style
             title_row.justify = "center"
@@ -442,24 +491,40 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         # Error row belongs BELOW body content.
         if self.frame_styles.error_mode == "below" and self._error_message:
             body_table.add_row(
-                Text.from_markup(self._error_message, style=self.frame_styles.error_style)
+                safe_from_markup(self._error_message, style=self.frame_styles.error_style)
             )
 
-        # Pad to fixed height. Subtract pre_rows so body_table fills
-        # only its share of the budgeted rows.
-        if self.height is not None:
-            target_rows = self.height
+        # Pad to fixed height. Subtract wrapped pre_rows and outside-top header
+        # so body_table fills only its share of the budgeted rows.
+        fixed_height, pad = self._resolved_height()
+        if pad and fixed_height is not None:
+            target_rows = fixed_height
             if self.frame_styles.show_border:
                 target_rows -= 2
             target_rows -= 1 if footer is not None else 0
-            target_rows -= len(pre_rows)
+            wrap_width = (
+                layout.body_width
+                if layout.body_width is not None
+                else max(1, self.console.width - (4 if self.frame_styles.show_border else 0))
+            )
+            for row in pre_rows:
+                target_rows -= len(row.wrap(self.console, max(1, wrap_width)))
+            if header and not layout.is_header_inside and layout.is_header_top:
+                outer_wrap_width = (
+                    self.width
+                    if (self.width is not None and self.width > 0)
+                    else max(1, self.console.width)
+                )
+                target_rows -= len(header.wrap(self.console, max(1, outer_wrap_width)))
             for _ in range(max(0, target_rows - body_table.row_count)):
                 body_table.add_row(Text(""))
 
         # Build content: pre_rows above body_table when present.
         content: RenderableType
         if pre_rows:
-            wrapper = Table.grid(expand=layout.expand)
+            # Expands within its cell (an expanding table still measures at its
+            # natural width), so the body fills out to a wider footer.
+            wrapper = Table.grid(expand=True)
             wrapper.add_column()
             for row in pre_rows:
                 wrapper.add_row(row)
@@ -474,12 +539,16 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 layout=layout,
             )
 
+        # The body always sits in a grid, so a body table that expands fills
+        # the frame's width rather than the whole terminal.
+        # The rows carry body_style: without a border there's no panel to
+        # carry it, and some bodies (like Input's) don't color themselves.
+        container = Table.grid(expand=layout.expand)
+        container.add_column()
+        container.add_row(content, style=self.frame_styles.body_style)
         if footer is not None:
-            container = Table.grid(expand=layout.expand)
-            container.add_column()
-            container.add_row(content)
-            container.add_row(footer)
-            content = container
+            container.add_row(footer, style=self.frame_styles.body_style)
+        content = container
 
         if self.frame_styles.show_border:
             panel_width = layout.body_width + 4 if (not layout.expand and layout.body_width) else None
@@ -511,7 +580,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
 
         if self.frame_styles.error_mode == "overlay" and self._error_message:
             aligned_text = Align(
-                Text.from_markup(self._error_message),
+                safe_from_markup(self._error_message),
                 align="center",
                 vertical="middle",
             )
@@ -525,6 +594,17 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
             }
             if self.width is not None and self.width > 0:
                 panel_kwargs["width"] = self.width
+            elif self.width is None and renderable_lines:
+                natural_width = max(
+                    sum(seg.cell_length for seg in line) for line in renderable_lines
+                )
+                min_chrome = max(
+                    Text(self.base_messages.error_title).cell_len,
+                    Text(self.base_messages.error_subtitle).cell_len,
+                ) + 4
+                panel_kwargs["width"] = min(
+                    self.console.width, max(natural_width, min_chrome)
+                )
             return Panel(aligned_text, **panel_kwargs)
 
         return renderable
@@ -560,7 +640,10 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         footer_parts: list[str],
         footer_separator: str,
     ) -> Text | None:
-        """Helper method to build shared footer text when footer parts are provided."""
+        """Join the footer parts, adding the Esc hint while Esc cancels."""
+        if self.cancellable:
+            footer_parts = [*footer_parts, self.base_messages.cancel_instructions]
+        footer_parts = [part for part in footer_parts if part]
         if not footer_parts:
             return None
         footer_text = Text(footer_separator.join(footer_parts), style=self.frame_styles.footer_style)
@@ -585,8 +668,30 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
     ################################################################@##########
     def _render(self) -> RenderableType:
         """Render current control state including shared frame/chrome."""
-        header = self._get_header_renderable()
-        footer = self._get_footer_renderable()
+        renderable = self._render_at_current_width()
+        if self.width is not None or (self.min_width is None and self.max_width is None):
+            return renderable
+
+        # As wide as the content, within min_width and max_width: if the
+        # natural width is outside them, render again at the nearest limit.
+        natural = Measurement.get(self.console, self.console.options, renderable).maximum
+        limited = max(self.min_width or 0, min(natural, self.max_width or natural))
+        limited = min(limited, self.console.width)
+        if limited == natural:
+            return renderable
+        self.width = limited
+        try:
+            return self._render_at_current_width()
+        finally:
+            self.width = None
+
+    ################################################################@##########
+    # INTERNAL: _render_at_current_width
+    ################################################################@##########
+    def _render_at_current_width(self) -> RenderableType:
+        """Render the control and its frame at self.width."""
+        header = self._get_header_renderable() if self._show_label else None
+        footer = self._get_footer_renderable() if self._show_footer else None
         layout, body_space = self._frame_resolve_body_space(
             header=header,
             footer=footer,
@@ -614,6 +719,36 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
         raise NotImplementedError()
 
     ################################################################@##########
+    # OVERRIDE POINT: _key_hints
+    ################################################################@##########
+    def _key_hints(self) -> list[str]:
+        """Hints for this control's own keys, shown in a Dialog's footer while it has focus."""
+        return []
+
+    ################################################################@##########
+    # OVERRIDE POINT: _validate
+    ################################################################@##########
+    def _validate(self) -> str | None:
+        """Return an error message if the current value is invalid, else None."""
+        return None
+
+    ################################################################@##########
+    # INTERNAL: _run_on_confirm
+    ################################################################@##########
+    def _run_on_confirm(self, *answer: Any) -> bool:
+        """Call on_confirm with the answer and the control.
+
+        A returned string rejects the answer and becomes the error message.
+        """
+        if not self.on_confirm:
+            return True
+        outcome = invoke_with_supported_args(self.on_confirm, *answer, self)
+        if isinstance(outcome, str):
+            self._error_message = outcome
+            return False
+        return bool(outcome)
+
+    ################################################################@##########
     # ABSTRACT: value
     ################################################################@##########
     @property
@@ -638,6 +773,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
 
         self._prepare()
         confirmed = False
+        self.is_active = True
 
         with reader or self._get_reader() as key_reader:
             with Live(
@@ -650,12 +786,18 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                     key = key_reader.read_key()
                     if not key:
                         continue
+                    if key == "CTRL_C":  # never a cancel: stop the program, like input()
+                        raise KeyboardInterrupt
 
-                    # Clear any active error overlay on the next key press.
+                    # The next key clears an error. An overlay hides the control,
+                    # so that key only dismisses it; under the control, the key
+                    # is also handled, so the user can type the fix.
                     if self._error_message:
                         self._error_message = None
                         live.update(self._render())
                         live.refresh()
+                        if self.frame_styles.error_mode == "overlay":
+                            continue
 
                     intercepted = self._intercept_key(key)
                     if intercepted is None:
@@ -684,6 +826,8 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                     live.update(self._render())
                     live.refresh()
 
+        # The final frame shows the answer without a caret.
+        self.is_active = False
         if confirmed and not self.transient:
             self.console.print(self._render())
 

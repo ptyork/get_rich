@@ -15,8 +15,8 @@ class ConfirmMessages(BaseMessages, total=False):
     confirm_instructions: str
     """Confirmation instructions shown in footer."""
 
-    cancel_instructions: str
-    """Cancel instructions shown in footer."""
+    choose_instructions: str
+    """Hint for moving between the choices, shown in a Dialog's footer."""
 
     footer_separator: str
     """Separator between footer message parts."""
@@ -26,7 +26,7 @@ class ConfirmMessages(BaseMessages, total=False):
 class _ConfirmMessages(_BaseMessages):
     nav_instructions: str = ""
     confirm_instructions: str = ""
-    cancel_instructions: str = ""
+    choose_instructions: str = "←→ Choose"
     footer_separator: str = " • "
 
 

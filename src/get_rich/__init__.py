@@ -1,10 +1,10 @@
-"""get-rich - Interactive terminal prompts built on Rich."""
+"""get-rich - Interactive menus, prompts, and forms for Python — built on Rich."""
 
 from importlib.metadata import PackageNotFoundError, version
 
 from .base_control import BaseControl
 from .base_messages import BaseMessages
-from .dialog.dialog_control import Dialog
+from .dialog.dialog_control import Button, Dialog
 from .dialog.dialog_messages import DialogMessages
 from .dialog.dialog_styles import DialogStyles
 from .confirm.confirm_control import Confirm
@@ -20,9 +20,11 @@ from .input.input_styles import InputStyles
 from .chooser.multi_chooser_control import MultiChooser
 from .chooser.shortcut_chooser_control import ShortcutChooser
 from .key_reader import KeyReader, get_key_reader
+from .note import NOTE_DANGER, NOTE_INFO, NOTE_SUCCESS, NOTE_WARNING, Note, NoteStyles
 from .validators import Email, MinLength, Number, Regex, Required
 from .chooser.chooser_styles import (
     ChooserStyles,
+    ThemeStyles,
     OCEAN_BLUE,
     FOREST_GREEN,
     SUNSET_ORANGE,
@@ -33,12 +35,26 @@ from .chooser.chooser_styles import (
     TERMINAL_CLASSIC,
     MIDNIGHT_BLUE,
     CREAMSICLE,
+    PAPER,
+    DRACULA,
+    NORD,
+    GRUVBOX_DARK,
+    GRUVBOX_LIGHT,
+    SOLARIZED_DARK,
+    SOLARIZED_LIGHT,
+    CATPPUCCIN_MOCHA,
+    CATPPUCCIN_LATTE,
+    TOKYO_NIGHT,
+    MONOKAI,
+    ONE_DARK,
+    THEMES,
 )
 from .chooser.chooser_messages import ChooserMessages
 
 __all__ = [
     "BaseControl",
     "BaseMessages",
+    "Button",
     "Dialog",
     "DialogMessages",
     "DialogStyles",
@@ -49,6 +65,8 @@ __all__ = [
     "TextArea",
     "MultiChooser",
     "ShortcutChooser",
+    "Note",
+    "NoteStyles",
     "ChooserStyles",
     "ChooserMessages",
     "ConfirmStyles",
@@ -64,6 +82,11 @@ __all__ = [
     "Regex",
     "Email",
     "Number",
+    # Note presets
+    "NOTE_DANGER",
+    "NOTE_WARNING",
+    "NOTE_SUCCESS",
+    "NOTE_INFO",
     # Style presets
     "OCEAN_BLUE",
     "FOREST_GREEN",
@@ -75,6 +98,20 @@ __all__ = [
     "TERMINAL_CLASSIC",
     "MIDNIGHT_BLUE",
     "CREAMSICLE",
+    "PAPER",
+    "DRACULA",
+    "NORD",
+    "GRUVBOX_DARK",
+    "GRUVBOX_LIGHT",
+    "SOLARIZED_DARK",
+    "SOLARIZED_LIGHT",
+    "CATPPUCCIN_MOCHA",
+    "CATPPUCCIN_LATTE",
+    "TOKYO_NIGHT",
+    "MONOKAI",
+    "ONE_DARK",
+    "THEMES",
+    "ThemeStyles",
 ]
 
 try:

@@ -29,7 +29,7 @@ class BaseStyles(TypedDict, total=False):
     """Style for validation/error message display."""
 
     error_mode: str
-    """How errors are rendered: below or overlay."""
+    """Where errors show. Controls: below or overlay. Dialog: inline (under each control) or summary (listed above the buttons)."""
 
 
 @dataclass

@@ -299,3 +299,35 @@ def test_render_line_invalid_caret_mode_falls_back_to_block():
     )
 
     assert "reverse" in " ".join((span.style or "") for span in rendered.spans)
+
+
+def test_max_length_limits_the_whole_multiline_value():
+    buffer = TextBuffer("", multiline=True, max_length=8)
+    buffer.insert_text("abcd")
+    buffer.insert_newline()
+    buffer.insert_text("efghij")
+
+    assert buffer.value == "abcd\nefg"  # 8 characters, the line break included
+    buffer.insert_newline()
+    assert buffer.value == "abcd\nefg"
+
+
+def test_multiline_normalizes_crlf_and_cr():
+    buffer = TextBuffer("first\r\nsecond\rthird", multiline=True)
+    assert buffer.value == "first\nsecond\nthird"
+    assert buffer.lines == ("first", "second", "third")
+
+    buffer.insert_text("\r\nfourth")
+    assert buffer.value == "first\nsecond\nthird\nfourth"
+
+
+def test_paste_sanitizes_control_characters():
+    buffer = TextBuffer(multiline=True)
+    assert buffer.handle_key("hi\x1b[31m\x07\nworld") is True
+    assert buffer.value == "hi[31m\nworld"
+
+
+def test_multiline_max_length_with_crlf_paste():
+    buffer = TextBuffer(multiline=True, max_length=7)
+    buffer.insert_text("abc\r\ndefgh")
+    assert buffer.value == "abc\ndef"

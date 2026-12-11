@@ -156,3 +156,85 @@ def test_scrollbar_track_appears_when_content_exceeds_rows():
     output = strip_ansi(console.file.getvalue())
 
     assert "░" in output or "█" in output
+
+
+def test_wrap_auto_height_grows_for_wrapped_single_line():
+    console = fake_console(width=20, height=20)
+    control = TextArea(
+        default_value="one two three four five six seven eight",
+        wrap=True,
+        width=16,
+        console=console,
+    )
+    console.print(control._render())
+    lines = strip_ansi(console.file.getvalue()).splitlines()
+    # Body should grow beyond 1 row to display the wrapped words (+ 2 border rows)
+    assert len(lines) > 4
+    output = "\n".join(lines)
+    assert "one" in output and "eight" in output
+
+
+def test_page_up_down_only_notifies_when_cursor_moves_and_uses_visual_rows():
+    changes = []
+    control = TextArea(
+        default_value="abcdefghij",
+        wrap=True,
+        width=8,
+        height=4,
+        on_change=lambda c: changes.append((c.buffer.cursor_row, c.buffer.cursor_col)),
+        console=fake_console(),
+    )
+    control._render()  # prime wrap cache and _last_body_height
+    control.buffer.cursor_row = 0
+    control.buffer.cursor_col = 0
+
+    # Already at top: PAGE_UP should not fire on_change
+    control._handle_key("PAGE_UP")
+    assert changes == []
+
+    # PAGE_DOWN moves visually inside the single wrapped logical line
+    control._handle_key("PAGE_DOWN")
+    assert len(changes) == 1
+    assert control.buffer.cursor_col > 0
+
+
+def test_text_area_accepts_max_height():
+    console = fake_console(width=40, height=24)
+    control = TextArea(
+        default_value="\n".join(f"line {i}" for i in range(20)),
+        max_height=7,
+        console=console,
+    )
+    console.print(control._render())
+    lines = strip_ansi(console.file.getvalue()).splitlines()
+    assert len(lines) == 7
+
+
+def test_tab_expands_to_spaces_by_default_and_for_pasted_tabs():
+    control = TextArea(console=fake_console())
+    result = control.run(reader=FakeReader(["a", "TAB", "b\tc", "ENTER"]))
+    assert result == "a    b    c"
+
+    two_spaces = TextArea(tab_size=2, default_value="x\ty", console=fake_console())
+    assert two_spaces.value == "x  y"
+
+
+def test_tab_size_none_preserves_literal_tabs():
+    control = TextArea(tab_size=None, console=fake_console())
+    result = control.run(reader=FakeReader(["a", "TAB", "b\tc", "ENTER"]))
+    assert result == "a\tb\tc"
+
+
+def test_custom_tab_keybinding_works_inside_dialog():
+    from get_rich import Dialog
+
+    console = fake_console()
+    dialog = Dialog(console=console)
+    dialog.add_control(
+        "code",
+        "Code",
+        TextArea(tab_size=2, keybindings={"tab": ["TAB", "CTRL_T"]}, console=console),
+    )
+    # CTRL_T indents inside the dialog while TAB still moves focus to Save
+    result = dialog.run(reader=FakeReader(["CTRL_T", "x", "TAB", "ENTER"]))
+    assert result == {"code": "  x"}

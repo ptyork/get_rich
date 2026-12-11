@@ -9,9 +9,10 @@ from rich.table import Table
 from rich.text import Text
 
 from ..base_control import BaseControl, _BodyRenderSpace
+from ..chooser.chooser_styles import ChooserStyles
 from ..text_buffer import TextBuffer, TextBufferStyle
+from ..text_styles import _current_input_style
 from ..text_control_utils import (
-    invoke_with_supported_args,
     normalize_validators,
     run_validators,
 )
@@ -45,15 +46,19 @@ class _WrappedRow:
 
 
 class TextArea(BaseControl[str | None]):
-    """A fixed-height multiline text area control with word-wrap and vertical scrolling.
+    """Longer text in a box that wraps and scrolls.
 
-    Supports both wrapped (default) and horizontal-scroll rendering modes.
-    Integrates with a TextBuffer for text management and includes validation support.
+    `run()` returns the text, or None if cancelled (only possible with
+    `cancellable=True`). Enter confirms and Ctrl+J adds a line. Without a
+    `height`, the box grows with its text until it fills the terminal.
+    `wrap=False` scrolls long lines sideways instead of wrapping them.
 
-    Unique initialization parameters (inherited BaseControl parameters not documented):
-        - default_value, max_length, max_lines, mask_text, wrap, validators
+    Example:
+        >>> message = TextArea(title_text="Commit message", height=9).run()
     """
 
+    # Answer the question: Esc doesn't cancel unless cancellable=True.
+    CANCELLABLE = False
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
         "left": ["LEFT_ARROW"],
         "right": ["RIGHT_ARROW"],
@@ -65,9 +70,10 @@ class TextArea(BaseControl[str | None]):
         "page_down": ["PAGE_DOWN"],
         "backspace": ["BACKSPACE"],
         "delete": ["DELETE"],
+        "tab": ["TAB"],
         "newline": ["CTRL_J"],
         "confirm": ["ENTER"],
-        "cancel": ["ESC", "CTRL_C"],
+        "cancel": ["ESC"],
     }
 
     def __init__(
@@ -78,6 +84,7 @@ class TextArea(BaseControl[str | None]):
         max_length: int | None = None,
         mask_text: bool = False,
         wrap: bool = True,
+        tab_size: int | None = 4,
         messages: InputMessages | dict[str, Any] | None = None,
         validators: TextAreaValidator | Sequence[TextAreaValidator] | None = None,
         console: Console | None = None,
@@ -85,17 +92,20 @@ class TextArea(BaseControl[str | None]):
         header_text: str | Text | None = None,
         footer_text: str | Text | None = None,
         height: int | None = None,
-        # max_height is not applicable; TextArea always has a fixed height
+        max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
-        styles: TextAreaStyles | dict[str, Any] | None = None,
+        styles: TextAreaStyles | ChooserStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by TextArea
         before_run: Callable[["TextArea"], None] | None = None,
         after_run: Callable[["TextArea"], None] | None = None,
         on_change: Callable[["TextArea"], None] | None = None,
         on_key: Callable[[str, "TextArea"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["TextArea"], bool] | None = None,
     ) -> None:
         """Initialize a TextArea.
@@ -104,7 +114,7 @@ class TextArea(BaseControl[str | None]):
             default_value (str):
                 Initial text content. Defaults to empty.
             max_length (int | None):
-                Maximum total character count across all lines. Defaults to None (unlimited).
+                Maximum length of the whole text, line breaks included. Defaults to None (unlimited).
             max_lines (int | None):
                 Maximum number of lines in multiline mode. Defaults to None (unlimited).
             mask_text (bool):
@@ -113,6 +123,9 @@ class TextArea(BaseControl[str | None]):
             wrap (bool):
                 If True, text wraps and scrolls vertically (wrap mode). If False, text scrolls
                 horizontally per-line (horizontal-scroll mode). Defaults to True.
+            tab_size (int | None):
+                Number of spaces inserted for Tab and pasted `\\t` characters. Set to
+                None (or 0) to preserve literal `\\t` characters. Defaults to 4.
             validators (TextAreaValidator | Sequence[TextAreaValidator] | None):
                 Run in order when the user confirms; the first failure is
                 shown and the control stays open. Each is called with the
@@ -128,8 +141,12 @@ class TextArea(BaseControl[str | None]):
             header_text=header_text,
             footer_text=footer_text,
             height=height,
+            max_height=max_height,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             transient=transient,
+            cancellable=cancellable,
             keybindings=keybindings,
             styles=merged_styles,
             messages=messages,
@@ -143,12 +160,18 @@ class TextArea(BaseControl[str | None]):
 
         self.mask_text = mask_text
         self.wrap = wrap
+        self.tab_size = tab_size
         self.styles: _TextAreaStyles = merged_styles
         self.messages: _InputMessages = _merge_input_messages(messages)
         self.validators = normalize_validators(validators)
-        self.buffer = TextBuffer(default_value, multiline=True, max_length=max_length, max_lines=max_lines)
+        self.buffer = TextBuffer(
+            default_value,
+            multiline=True,
+            max_length=max_length,
+            max_lines=max_lines,
+            tab_size=tab_size,
+        )
 
-        self._show_caret = True
         self._scroll_row = 0
         self._last_body_height: int = 1
         self._cached_wrap_content_width: int | None = None
@@ -159,7 +182,6 @@ class TextArea(BaseControl[str | None]):
             self.messages.edit_instructions,
             self.messages.nav_instructions,
             self.messages.confirm_instructions,
-            self.messages.cancel_instructions,
         ]
         self.footer_parts = [part for part in self.footer_parts if part]
 
@@ -186,7 +208,7 @@ class TextArea(BaseControl[str | None]):
         if self.on_change:
             self.on_change(self)
 
-    def _validate_input(self) -> str | None:
+    def _validate(self) -> str | None:
         """Run registered validators on current value; return error message if validation fails."""
         return run_validators(
             validators=self.validators,
@@ -208,11 +230,16 @@ class TextArea(BaseControl[str | None]):
         )
 
     ################################################################@##########
+    # OVERRIDE: _key_hints
+    ################################################################@##########
+    def _key_hints(self) -> list[str]:
+        return [self.messages.newline_instructions]
+
+    ################################################################@##########
     # OVERRIDE: _prepare
     ################################################################@##########
     def _prepare(self) -> None:
-        """Prepare control before run (reset caret and clear wrap navigation cache)."""
-        self._show_caret = True
+        """Prepare control before run (clear wrap navigation cache)."""
         self._cached_wrap_content_width = None
         self._cached_wrap_rows = []
         self._cached_wrap_lines = ()
@@ -263,9 +290,9 @@ class TextArea(BaseControl[str | None]):
         content_width = max(1, body_width - (1 if show_scrollbar else 0))
 
         table = Table.grid()
-        table.add_column(width=content_width, style=self.styles.input_style)
+        table.add_column(width=content_width, style=_current_input_style(self.styles, self.is_active))
         if show_scrollbar:
-            table.add_column(width=1, style=self.styles.input_style)
+            table.add_column(width=1, style=_current_input_style(self.styles, self.is_active))
 
         buffer_style = TextBufferStyle(
             caret_style=self.styles.caret_style,
@@ -280,7 +307,7 @@ class TextArea(BaseControl[str | None]):
                 line = self.buffer._render_line_with_viewport(
                     value,
                     cursor_col=cursor_col,
-                    show_caret=self._show_caret and self.is_active,
+                    show_caret=self.is_active,
                     styles=buffer_style,
                     width=content_width,
                 )
@@ -419,8 +446,8 @@ class TextArea(BaseControl[str | None]):
         
         Used by wrap navigation to compute wrap width consistently with render.
         """
-        header = self._get_header_renderable()
-        footer = self._get_footer_renderable()
+        header = self._get_header_renderable() if self._show_label else None
+        footer = self._get_footer_renderable() if self._show_footer else None
         _, body_space = self._frame_resolve_body_space(header=header, footer=footer)
         return body_space
 
@@ -431,12 +458,13 @@ class TextArea(BaseControl[str | None]):
         """
         body_space = self._current_body_space()
         body_width = body_space.width
-        visible_rows = self.buffer.line_count if body_space.height == -1 else body_space.height
-        visible_rows = max(1, visible_rows)
 
         render_width = max(1, body_width)
         content_width = max(1, render_width - 1)
         visual_lines, _, _ = self._build_visual_rows(self.buffer.lines, content_width)
+        max_rows = max(1, body_space.height)
+        visible_rows = min(len(visual_lines), max_rows) if self.height is None else max_rows
+        visible_rows = max(1, visible_rows)
         if len(visual_lines) > visible_rows:
             render_width = max(1, body_width - 1)
             content_width = max(1, render_width - 1)
@@ -551,17 +579,22 @@ class TextArea(BaseControl[str | None]):
     def _render_body(self, body_space: _BodyRenderSpace) -> Table:
         """Render the control body (dispatches to wrap or scroll mode)."""
         body_width = body_space.width
-        visible_rows = self.buffer.line_count if body_space.height == -1 else body_space.height
-        visible_rows = max(1, visible_rows)
-        self._last_body_height = visible_rows
+        max_rows = max(1, body_space.height)
 
         display_lines = self.buffer.lines
 
         if self.mask_text:
-            mask = self.styles.mask_char[:1] or "*"
+            mask = self.styles.mask_char[:1] or "•"
             display_lines = tuple(mask * len(line) for line in display_lines)
 
         if not self.wrap:
+            visible_rows = (
+                min(self.buffer.line_count, max_rows)
+                if self.height is None
+                else max_rows
+            )
+            visible_rows = max(1, visible_rows)
+            self._last_body_height = visible_rows
             return self._render_body_scroll(body_width, visible_rows, display_lines)
 
         # Keep a dedicated caret gutter so end-of-line cursor stays visible.
@@ -571,6 +604,14 @@ class TextArea(BaseControl[str | None]):
             display_lines, content_width
         )
         total_visual_rows = len(visual_lines)
+        # Without a fixed height, grow with wrapped visual rows up to the limit.
+        visible_rows = (
+            min(total_visual_rows, max_rows)
+            if self.height is None
+            else max_rows
+        )
+        visible_rows = max(1, visible_rows)
+        self._last_body_height = visible_rows
         show_scrollbar = total_visual_rows > visible_rows
 
         # If vertical scrollbar is needed, reserve a column for it and recompute.
@@ -597,9 +638,9 @@ class TextArea(BaseControl[str | None]):
         self._cached_wrap_lines = self.buffer.lines
 
         table = Table.grid()
-        table.add_column(width=render_width, style=self.styles.input_style)
+        table.add_column(width=render_width, style=_current_input_style(self.styles, self.is_active))
         if show_scrollbar:
-            table.add_column(width=1, style=self.styles.input_style)
+            table.add_column(width=1, style=_current_input_style(self.styles, self.is_active))
 
         start = self._scroll_row
         end = min(total_visual_rows, start + visible_rows)
@@ -612,7 +653,7 @@ class TextArea(BaseControl[str | None]):
                 line = self.buffer._render_line(
                     value,
                     cursor_col=cell_cursor_col,
-                    show_caret=self._show_caret and self.is_active,
+                    show_caret=self.is_active,
                     styles=TextBufferStyle(
                         caret_style=self.styles.caret_style,
                         caret_mode=self.styles.caret_mode,
@@ -645,19 +686,35 @@ class TextArea(BaseControl[str | None]):
         """Handle special cases for multi-line input."""
         if key in self.keybindings.get("page_up", []):
             step = max(1, self._last_body_height - 1)
-            for _ in range(step):
-                self.buffer.move_up()
-            self._notify_change()
+            before = self.buffer.snapshot()
+            if self.wrap:
+                _, rows = self._get_wrap_navigation_context()
+                for _ in range(step):
+                    if not self._move_cursor_visual_row(-1, rows=rows):
+                        break
+            else:
+                for _ in range(step):
+                    self.buffer.move_up()
+            if self.buffer.snapshot() != before:
+                self._notify_change()
             return None
 
         if key in self.keybindings.get("page_down", []):
             step = max(1, self._last_body_height - 1)
-            for _ in range(step):
-                self.buffer.move_down()
-            self._notify_change()
+            before = self.buffer.snapshot()
+            if self.wrap:
+                _, rows = self._get_wrap_navigation_context()
+                for _ in range(step):
+                    if not self._move_cursor_visual_row(1, rows=rows):
+                        break
+            else:
+                for _ in range(step):
+                    self.buffer.move_down()
+            if self.buffer.snapshot() != before:
+                self._notify_change()
             return None
 
-        if key == "TAB":
+        if key in self.keybindings.get("tab", []):
             before = self.buffer.snapshot()
             self.buffer.insert_text("\t")
             if self.buffer.snapshot() != before:
@@ -685,7 +742,6 @@ class TextArea(BaseControl[str | None]):
             normalized_key = "DELETE"
 
         if key in self.keybindings.get("confirm", []) and key not in self.keybindings.get("newline", []):
-            self._show_caret = False
             return "confirm"
 
         if self.wrap and normalized_key in {"UP_ARROW", "DOWN_ARROW"}:
@@ -718,15 +774,13 @@ class TextArea(BaseControl[str | None]):
 
     def _confirm(self) -> bool:
         """Validate and confirm the text area value."""
-        validation_error = self._validate_input()
+        validation_error = self._validate()
         if validation_error:
             self._error_message = validation_error
             return False
 
-        if self.on_confirm:
-            accepted = bool(invoke_with_supported_args(self.on_confirm, self.value, self))
-            if not accepted:
-                return False
+        if not self._run_on_confirm(self.value):
+            return False
 
         self.result = self.value
         self._error_message = None

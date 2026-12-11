@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, asdict
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from ..base_styles import BaseStyles, _BaseStyles
 from ..text_styles import TextEditingStyles, _TextEditingStyles
+
+if TYPE_CHECKING:
+    from ..chooser.chooser_styles import ChooserStyles
 
 
 class TextAreaStyles(TextEditingStyles, BaseStyles, total=False):
@@ -22,14 +25,17 @@ class _TextAreaStyles(_TextEditingStyles, _BaseStyles):
         show_border: Whether to display the text area border.
         error_mode: How to display validation errors ("overlay" or other modes).
         input_style: Style string for the text input area.
+        inactive_input_style: The text area without its background while inactive.
     """
+
     show_border: bool = True
     error_mode: str = "overlay"
     input_style: str = "bright_white on grey30"
+    inactive_input_style: str | None = ""
 
 
 def _merge_text_area_styles(
-    user_styles: TextAreaStyles | dict[str, Any] | None = None,
+    user_styles: TextAreaStyles | ChooserStyles | dict[str, Any] | None = None,
 ) -> _TextAreaStyles:
     """Merge user styles with TextArea defaults."""
     if user_styles:

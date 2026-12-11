@@ -1,6 +1,13 @@
 nav:
   - Overview:
     - index.md
+    - getting-started.md
+    - controls.md
+    - dialogs.md
+    - validation.md
+    - styling.md
+    - keys.md
+    - recipes.md
   - Reference:
     - references/index.md
     - references/controls.md

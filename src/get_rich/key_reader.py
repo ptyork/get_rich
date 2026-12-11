@@ -72,7 +72,7 @@ class KeyReader(Protocol):
 class _WindowsKeyReader:
     """Windows console keyboard reader using msvcrt."""
 
-    # Extended scan code table — second byte after \x00 or \xe0 prefix.
+    # Extended scan code table — second code unit after \x00 or \xe0 prefix.
     KEY_MAP = {
         "\x0f": "SHIFT_TAB",
         # Arrows
@@ -87,6 +87,19 @@ class _WindowsKeyReader:
         "Q": "PAGE_DOWN",
         "R": "INSERT",
         "S": "DELETE",
+        # Function keys (\x00 + ;..D for F1-F10; \xe0/\x00 + \x85/\x86 for F11-F12)
+        ";": "F1",
+        "<": "F2",
+        "=": "F3",
+        ">": "F4",
+        "?": "F5",
+        "@": "F6",
+        "A": "F7",
+        "B": "F8",
+        "C": "F9",
+        "D": "F10",
+        "\x85": "F11",
+        "\x86": "F12",
         # Ctrl+navigation (best-effort — distinct scan codes on Windows)
         "\x8d": "CTRL_UP_ARROW",
         "\x91": "CTRL_DOWN_ARROW",
@@ -126,12 +139,25 @@ class _WindowsKeyReader:
         if ch == " ":
             return "SPACE"
         if ch in ("\x00", "\xe0"):
-            code = msvcrt.getwch()  # type: ignore[attr-defined,unused-ignore]
-            return self.KEY_MAP.get(code, "")
+            # Extended keys queue a second code unit immediately. Literal 'à'
+            # (\xe0) and NUL without a follow-up scan code do not.
+            if msvcrt.kbhit():  # type: ignore[attr-defined,unused-ignore]
+                code: str = msvcrt.getwch()  # type: ignore[attr-defined,unused-ignore]
+                return self.KEY_MAP.get(code, "")
+            return "" if ch == "\x00" else ch
         if len(ch) == 1:
-            code = ord(ch)
-            if 1 <= code <= 26:
-                return f"CTRL_{chr(code + 64)}"
+            code_point = ord(ch)
+            # Combine UTF-16 surrogate pairs (e.g. emoji) into a single code point.
+            if 0xD800 <= code_point <= 0xDBFF:
+                if msvcrt.kbhit():  # type: ignore[attr-defined,unused-ignore]
+                    low: str = msvcrt.getwch()  # type: ignore[attr-defined,unused-ignore]
+                    if len(low) == 1 and 0xDC00 <= ord(low) <= 0xDFFF:
+                        return (ch + low).encode("utf-16", "surrogatepass").decode("utf-16")
+                return ""
+            if 0xDC00 <= code_point <= 0xDFFF:
+                return ""
+            if 1 <= code_point <= 26:
+                return f"CTRL_{chr(code_point + 64)}"
         return ch
 
 
@@ -167,6 +193,11 @@ class _PosixKeyReader:
         b"OQ": "F2",
         b"OR": "F3",
         b"OS": "F4",
+        b"[[A": "F1",
+        b"[[B": "F2",
+        b"[[C": "F3",
+        b"[[D": "F4",
+        b"[[E": "F5",
         b"OH": "HOME",
         b"OF": "END",
         b"[Z": "SHIFT_TAB",
@@ -196,21 +227,41 @@ class _PosixKeyReader:
         "F": "END",
     }
 
-    def __init__(self, esc_timeout: float = 0.01):
+    def __init__(self, esc_timeout: float = 0.05):
         self.esc_timeout = esc_timeout
         self.fd = sys.stdin.fileno()
         self._old_settings: list[Any] | None = None
+        self._tty_out: Any = self._find_tty_output()
+        self._bracketed_paste_enabled = False
+
+    @staticmethod
+    def _find_tty_output() -> Any:
+        """Return an attached TTY stream for terminal mode sequences, or None."""
+        for stream in (sys.stdout, sys.stderr):
+            try:
+                if stream is not None and stream.isatty():
+                    return stream
+            except OSError:
+                continue
+        return None
 
     def __enter__(self) -> "_PosixKeyReader":
         self._old_settings = termios.tcgetattr(self.fd)
-        tty.setcbreak(self.fd)
-        # Disable CR/LF translation so \r (Enter) and \n (Ctrl+J) stay distinct.
-        attrs = termios.tcgetattr(self.fd)
-        attrs[0] &= ~(termios.ICRNL | termios.INLCR)
-        termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
-        # Enable bracketed paste mode so pasted blocks can be consumed as text.
-        sys.stdout.write("\x1b[?2004h")
-        sys.stdout.flush()
+        try:
+            tty.setcbreak(self.fd)
+            # Disable CR/LF translation so \r (Enter) and \n (Ctrl+J) stay distinct.
+            attrs = termios.tcgetattr(self.fd)
+            attrs[0] &= ~(termios.ICRNL | termios.INLCR)
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, attrs)
+            # Enable bracketed paste mode only on an attached TTY so captured stdout stays clean.
+            if self._tty_out is not None:
+                self._tty_out.write("\x1b[?2004h")
+                self._tty_out.flush()
+                self._bracketed_paste_enabled = True
+        except BaseException:
+            termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
+            self._old_settings = None
+            raise
         return self
 
     def __exit__(
@@ -219,13 +270,78 @@ class _PosixKeyReader:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
-        # Disable bracketed paste mode on exit.
-        sys.stdout.write("\x1b[?2004l")
-        sys.stdout.flush()
-        if self._old_settings is not None:
-            termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
+        try:
+            # Disable bracketed paste mode on exit.
+            if self._bracketed_paste_enabled and self._tty_out is not None:
+                try:
+                    self._tty_out.write("\x1b[?2004l")
+                    self._tty_out.flush()
+                except OSError:
+                    pass
+                self._bracketed_paste_enabled = False
+        finally:
+            if self._old_settings is not None:
+                termios.tcsetattr(self.fd, termios.TCSADRAIN, self._old_settings)
+                self._old_settings = None
 
-    def _read_bracketed_paste_payload(self, initial: bytes) -> str:
+    def _read_byte_with_timeout(self, timeout: float) -> bytes:
+        """Read a single byte if available within timeout, else return empty bytes."""
+        rlist, _, _ = select.select([self.fd], [], [], timeout)
+        if not rlist:
+            return b""
+        return os.read(self.fd, 1)
+
+    def _read_utf8_char(self, first_byte: bytes) -> str:
+        """Read remaining bytes of a UTF-8 character and decode it."""
+        lead = first_byte[0]
+        if lead < 0x80:
+            return first_byte.decode("ascii")
+        if (lead & 0xE0) == 0xC0:
+            remaining = 1
+        elif (lead & 0xF0) == 0xE0:
+            remaining = 2
+        elif (lead & 0xF8) == 0xF0:
+            remaining = 3
+        else:
+            return ""
+
+        buf = bytearray(first_byte)
+        for _ in range(remaining):
+            nxt = self._read_byte_with_timeout(self.esc_timeout)
+            if not nxt:
+                break
+            buf.extend(nxt)
+        return buf.decode("utf-8", errors="ignore")
+
+    def _read_escape_sequence(self) -> bytes:
+        """Read one VT100/ECMA-48 escape sequence without consuming the next key."""
+        first = self._read_byte_with_timeout(self.esc_timeout)
+        if not first:
+            return b""
+
+        seq = bytearray(first)
+        if first == b"[":
+            # CSI sequence: parameter/intermediate bytes (0x20..0x3F), then final (0x40..0x7E).
+            for _ in range(32):
+                nxt = self._read_byte_with_timeout(self.esc_timeout)
+                if not nxt:
+                    break
+                seq.extend(nxt)
+                if 0x40 <= nxt[0] <= 0x7E:
+                    # Linux console F1-F5 send \x1b[[A..\x1b[[E (two '[' before final).
+                    if seq == b"[[":
+                        extra = self._read_byte_with_timeout(self.esc_timeout)
+                        if extra:
+                            seq.extend(extra)
+                    break
+        elif first == b"O":
+            # SS3 sequence: ESC O followed by a single final byte (e.g. OP, OH, Oa).
+            nxt = self._read_byte_with_timeout(self.esc_timeout)
+            if nxt:
+                seq.extend(nxt)
+        return bytes(seq)
+
+    def _read_bracketed_paste_payload(self, initial: bytes = b"") -> str:
         """Read paste payload until bracketed-paste end marker."""
         end_marker = b"\x1b[201~"
         payload = bytearray(initial)
@@ -238,12 +354,12 @@ class _PosixKeyReader:
                 return text.replace("\r\n", "\n").replace("\r", "\n")
 
             # Short timeout prevents hanging on malformed sequences.
-            rlist, _, _ = select.select([self.fd], [], [], 0.05)
-            if not rlist:
+            nxt = self._read_byte_with_timeout(0.05)
+            if not nxt:
                 data = bytes(payload)
                 text = data.decode("utf-8", errors="ignore")
                 return text.replace("\r\n", "\n").replace("\r", "\n")
-            payload.extend(os.read(self.fd, 1))
+            payload.extend(nxt)
 
     def _decode_control_char_key(self, key: str) -> str | None:
         """Map raw control characters to named key tokens."""
@@ -290,28 +406,25 @@ class _PosixKeyReader:
     def read_key(self) -> str:
         ch = os.read(self.fd, 1)
         if not ch:
+            raise EOFError("End of input while reading key")
+
+        if ch == b"\x1b":
+            seq_bytes = self._read_escape_sequence()
+            if not seq_bytes:
+                return "ESC"
+            if seq_bytes == b"[200~":
+                return self._read_bracketed_paste_payload()
+            mapped = self._ESC_MAP.get(seq_bytes)
+            if mapped:
+                return mapped
+            ctrl = self._parse_ctrl_escape_sequence(seq_bytes)
+            if ctrl:
+                return ctrl
             return ""
 
-        key = ch.decode("utf-8", errors="ignore")
-
-        if key == "\x1b":
-            rlist, _, _ = select.select([self.fd], [], [], self.esc_timeout)
-            if rlist:
-                seq = bytearray(os.read(self.fd, 1))
-                while select.select([self.fd], [], [], self.esc_timeout)[0]:
-                    seq.extend(os.read(self.fd, 1))
-
-                seq_bytes = bytes(seq)
-                if seq_bytes.startswith(b"[200~"):
-                    return self._read_bracketed_paste_payload(seq_bytes[len(b"[200~") :])
-                mapped = self._ESC_MAP.get(seq_bytes)
-                if mapped:
-                    return mapped
-                ctrl = self._parse_ctrl_escape_sequence(seq_bytes)
-                if ctrl:
-                    return ctrl
-                return ""
-            return "ESC"
+        key = self._read_utf8_char(ch)
+        if not key:
+            return ""
 
         control_key = self._decode_control_char_key(key)
         if control_key is not None:
@@ -319,7 +432,7 @@ class _PosixKeyReader:
         return key
 
 
-def get_key_reader(esc_timeout: float = 0.01) -> KeyReader:
+def get_key_reader(esc_timeout: float = 0.05) -> KeyReader:
     """Return a platform-appropriate key reader."""
     if IS_WINDOWS:
         return _WindowsKeyReader()

@@ -1,31 +1,25 @@
-"""Simple demo entrypoint for manual testing."""
+"""Chooser demos: pick one item, several items, a file, or an item by its shortcut key."""
 
 from __future__ import annotations
 
 from rich import print
 
 from .. import (
+    OCEAN_BLUE,
     Chooser,
+    ChooserMessages,
+    ChooserStyles,
     FileChooser,
     MultiChooser,
     ShortcutChooser,
-    ChooserStyles,
-    ChooserMessages,
-    OCEAN_BLUE,
-    FOREST_GREEN,
-    SUNSET_ORANGE,
-    PURPLE_HAZE,
-    CYBERPUNK,
-    MATRIX,
-    BUBBLEGUM,
-    TERMINAL_CLASSIC,
-    MIDNIGHT_BLUE,
-    CREAMSICLE,
 )
+
+# ── Chooser ──────────────────────────────────────────────────────────────────
 
 
 def basic_chooser() -> None:
-    choices = [
+    """↑↓ to move, Enter to pick, Esc to cancel. run() returns (value, index)."""
+    fruits = [
         "apple",
         "banana",
         "cherry",
@@ -35,844 +29,426 @@ def basic_chooser() -> None:
         "grape",
         "honeydew",
     ]
-    chooser = Chooser(
-        choices=choices,
-        title_text="Select a fruit:",
-        width=50,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
+
+    fruit, index = Chooser(choices=fruits, title_text="Pick a fruit").run()
+
+    print("Cancelled" if fruit is None else f"Picked #{index}: {fruit}")
 
 
-def chooser_with_custom_styles() -> None:
-    custom_styles: ChooserStyles = {
+def chooser_starting_on_a_choice() -> None:
+    """selected_value (or selected_index) sets where the highlight starts."""
+    size, _ = Chooser(
+        choices=["Small", "Medium", "Large", "Extra large"],
+        selected_value="Medium",
+        title_text="T-shirt size",
+    ).run()
+
+    print("Cancelled" if size is None else f"Size: {size}")
+
+
+def chooser_with_a_long_list() -> None:
+    """max_height caps the size; the list scrolls, with ▲ ▼ when there's more."""
+    countries = [
+        "Argentina", "Australia", "Austria", "Belgium", "Brazil", "Canada", "Chile",
+        "China", "Denmark", "Egypt", "Finland", "France", "Germany", "Greece", "India",
+        "Ireland", "Italy", "Japan", "Kenya", "Mexico", "Netherlands", "Norway",
+        "Peru", "Poland", "Portugal", "Spain", "Sweden", "Switzerland", "Turkey",
+    ]  # fmt: skip
+
+    country, _ = Chooser(
+        choices=countries,
+        title_text="Country",
+        header_text="Page Up/Down and Home/End work too",
+        max_height=12,
+    ).run()
+
+    print("Cancelled" if country is None else f"Country: {country}")
+
+
+def chooser_left_on_screen() -> None:
+    """transient=False leaves it on screen with the answer marked. Esc leaves nothing behind."""
+    fruit, _ = Chooser(
+        choices=["apple", "banana", "cherry", "date"],
+        title_text="Pick a fruit",
+        transient=False,
+    ).run()
+
+    print("Cancelled" if fruit is None else f"Picked {fruit}")
+
+
+def chooser_with_custom_keys() -> None:
+    """keybindings replace the keys for any action: here W/S, Space and Q."""
+    move, _ = Chooser(
+        choices=["Forward", "Back", "Left", "Right", "Jump"],
+        title_text="WASD",
+        header_text="W/S move • Space or Enter picks • Q cancels",
+        keybindings={
+            "up": ["w", "W"],
+            "down": ["s", "S"],
+            "confirm": ["ENTER", "SPACE"],
+            "cancel": ["ESC", "q", "Q"],
+        },
+    ).run()
+
+    print("Cancelled" if move is None else f"Move: {move}")
+
+
+def chooser_that_stops_at_the_ends() -> None:
+    """wrap_navigation=False: ↑ on the first item doesn't jump to the last."""
+    step, _ = Chooser(
+        choices=["First", "Second", "Third", "Last"],
+        title_text="No wrapping",
+        wrap_navigation=False,
+    ).run()
+
+    print("Cancelled" if step is None else f"Step: {step}")
+
+
+def chooser_with_hooks() -> None:
+    """before_run, on_change and after_run all receive the control."""
+    changes = 0
+
+    def count_change(control: Chooser) -> None:
+        nonlocal changes
+        changes += 1
+
+    color, _ = Chooser(
+        choices=["Red", "Green", "Blue", "Yellow"],
+        title_text="Hooks",
+        header_text="Move around to trigger on_change",
+        before_run=lambda control: print("[dim]Starting...[/]"),
+        on_change=count_change,
+        after_run=lambda control: print(f"[dim]Done after {changes} moves[/]"),
+    ).run()
+
+    print("Cancelled" if color is None else f"Color: {color}")
+
+
+# ── Filtering ────────────────────────────────────────────────────────────────
+
+
+def chooser_with_filtering() -> None:
+    """enable_filtering=True: typing narrows the list; Backspace widens it."""
+    letter, _ = Chooser(
+        choices=[
+            "alpha",
+            "beta",
+            "gamma",
+            "delta",
+            "epsilon",
+            "zeta",
+            "eta",
+            "theta",
+            "iota",
+            "kappa",
+        ],
+        title_text="Greek letters",
+        enable_filtering=True,
+    ).run()
+
+    print("Cancelled" if letter is None else f"Letter: {letter}")
+
+
+def filtering_a_large_list() -> None:
+    """Filtering 100 items, with a count of the matches."""
+    items = [
+        f"{group}-{n:03d}"
+        for group in ["alpha", "beta", "gamma", "delta", "epsilon"]
+        for n in range(1, 21)
+    ]
+
+    item, _ = Chooser(
+        choices=items,
+        title_text="100 items",
+        header_text="Try typing: gam 1",
+        enable_filtering=True,
+        max_height=14,
+    ).run()
+
+    print("Cancelled" if item is None else f"Item: {item}")
+
+
+# ── MultiChooser ─────────────────────────────────────────────────────────────
+
+
+def basic_multi_chooser() -> None:
+    """Space toggles an item, Enter accepts. run() returns (values, indices)."""
+    fruits = [
+        "apple",
+        "banana",
+        "cherry",
+        "date",
+        "elderberry",
+        "fig",
+        "grape",
+        "honeydew",
+    ]
+
+    picked, indices = MultiChooser(choices=fruits, title_text="Pick some fruit").run()
+
+    print("Cancelled" if picked is None else f"Picked {picked} (indices {indices})")
+
+
+def multi_chooser_with_items_already_picked() -> None:
+    """selected_values (or selected_indices) checks items to start with."""
+    toppings, _ = MultiChooser(
+        choices=["Cheese", "Tomato", "Basil", "Mushroom", "Olive", "Pepper"],
+        selected_values=["Cheese", "Tomato"],
+        title_text="Pizza toppings",
+    ).run()
+
+    print("Cancelled" if toppings is None else f"Toppings: {', '.join(toppings)}")
+
+
+def multi_chooser_with_a_count_range() -> None:
+    """min_selected and max_selected: Enter is refused outside the range."""
+    streams, _ = MultiChooser(
+        choices=["api", "cli", "ui", "docs", "tests", "ops"],
+        title_text="Pick 2 to 4 workstreams",
+        min_selected=2,
+        max_selected=4,
+    ).run()
+
+    print("Cancelled" if streams is None else f"Workstreams: {', '.join(streams)}")
+
+
+def multi_chooser_with_custom_markers() -> None:
+    """selected_marker and unselected_marker replace the ☒ ☐ checkboxes."""
+    styles: ChooserStyles = {
+        "selected_marker": "[✓]",
+        "unselected_marker": "[ ]",
+        "selection_style": "bold bright_white on blue",
+    }
+
+    parts, _ = MultiChooser(
+        choices=["Frontend", "Backend", "Database", "DevOps", "QA", "Documentation"],
+        title_text="Project components",
+        styles=styles,
+    ).run()
+
+    print("Cancelled" if parts is None else f"Components: {', '.join(parts)}")
+
+
+# ── ShortcutChooser ──────────────────────────────────────────────────────────
+
+
+def basic_shortcut_chooser() -> None:
+    """Each item gets a number key; press it to jump there, then Enter."""
+    action, _ = ShortcutChooser(
+        choices=["New file", "Open file", "Save file", "Close file", "Quit"],
+        title_text="File",
+    ).run()
+
+    print("Cancelled" if action is None else f"Action: {action}")
+
+
+def shortcut_chooser_that_picks_on_one_key() -> None:
+    """Your own shortcut keys, and no_confirm=True picks without Enter."""
+    action, _ = ShortcutChooser(
+        choices=[
+            "[u]C[/u]opy",
+            "Paste ([u]V[/u])",
+            "Cut ([u]X[/u])",
+            "Undo ([u]Z[/u])",
+        ],
+        shortcut_keys=["c", "v", "x", "z"],
+        show_shortcuts=False,  # the underlines show them instead
+        no_confirm=True,
+        title_text="Edit",
+    ).run()
+
+    print("Cancelled" if action is None else f"Action: {action}")
+
+
+# ── FileChooser ──────────────────────────────────────────────────────────────
+
+
+def basic_file_chooser() -> None:
+    """Browse folders with Enter, pick a file. run() returns a Path."""
+    # min_width stops the box shrinking and growing as you change folders.
+    path = FileChooser(initial_path=".", title_text="Pick a file", min_width=60).run()
+
+    print("Cancelled" if path is None else f"Picked {path.resolve()}")
+
+
+def file_chooser_with_glob_patterns() -> None:
+    """glob shows only matching files; exclude_hidden hides dot files."""
+    path = FileChooser(
+        initial_path=".",
+        glob=["*.py", "*.md"],
+        exclude_hidden=True,
+        title_text="Pick a Python or Markdown file",
+        min_width=60,
+    ).run()
+
+    print("Cancelled" if path is None else f"Picked {path.resolve()}")
+
+
+def file_chooser_for_folders() -> None:
+    """choose_dirs=True picks a folder instead of a file."""
+    path = FileChooser(
+        initial_path=".",
+        choose_dirs=True,
+        exclude_hidden=True,
+        title_text="Pick a folder",
+        min_width=60,
+    ).run()
+
+    print("Cancelled" if path is None else f"Picked {path.resolve()}")
+
+
+# ── Layout ───────────────────────────────────────────────────────────────────
+
+
+def chooser_header_locations() -> None:
+    """header_location puts the header text inside or outside the border, on any side."""
+    while True:
+        location, _ = Chooser(
+            choices=[
+                "inside_top",
+                "outside_top",
+                "inside_left",
+                "outside_left",
+                "inside_right",
+                "outside_right",
+            ],
+            title_text="Pick a header_location",
+            header_text="Esc when you're done",
+        ).run()
+        if location is None:
+            return
+
+        Chooser(
+            choices=["Option 1", "Option 2", "Option 3"],
+            title_text=f'header_location="{location}"',
+            header_text="The header text",
+            styles={"header_location": location},
+        ).run()
+
+
+def chooser_that_must_be_answered() -> None:
+    """cancellable=False: Esc does nothing, so run() always returns a choice."""
+    size, _ = Chooser(
+        choices=["Small", "Medium", "Large"],
+        title_text="Pick a size",
+        cancellable=False,
+    ).run()
+
+    print(f"Size: {size}")
+
+
+def chooser_within_width_limits() -> None:
+    """min_width and max_width bound a chooser that is as wide as its content."""
+    option, _ = Chooser(
+        choices=["Short", "A choice far too long to show in full at this width"],
+        title_text="Widths",
+        header_text="min_width=40, max_width=50",
+        min_width=40,
+        max_width=50,
+    ).run()
+
+    print("Cancelled" if option is None else f"Option: {option}")
+
+
+def chooser_that_fills_the_terminal() -> None:
+    """height=0 and width=0 fill the terminal. Nothing is ever taller than it."""
+    option, _ = Chooser(
+        choices=[f"Option {number}" for number in range(1, 200)],
+        title_text="Full screen",
+        height=0,
+        width=0,
+    ).run()
+
+    print("Cancelled" if option is None else f"Option: {option}")
+
+
+def borderless_full_width_chooser() -> None:
+    """width=0 fills the terminal; show_border=False drops the frame."""
+    option, _ = Chooser(
+        choices=["Option A", "Option B", "Option C", "Option D"],
+        title_text="Borderless and full width",
+        header_text="No border, and as wide as the terminal",
+        width=0,
+        styles={"show_border": False},
+    ).run()
+
+    print("Cancelled" if option is None else f"Option: {option}")
+
+
+# ── Styling ──────────────────────────────────────────────────────────────────
+
+
+def chooser_with_custom_styles_and_messages() -> None:
+    """Colors, the caret and the footer wording can all be changed."""
+    styles: ChooserStyles = {
         "body_style": "white on dark_blue",
         "border_style": "yellow on dark_blue",
         "selection_style": "bold bright_white on blue",
         "selection_caret": "➜",
         "footer_style": "yellow",
     }
-    chooser = Chooser(
-        choices=["option 1", "option 2", "option 3"],
-        title_text="Custom Styled Chooser:",
-        styles=custom_styles,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def basic_filter_chooser() -> None:
-    choices = [
-        "alpha",
-        "beta",
-        "gamma",
-        "delta",
-        "epsilon",
-        "zeta",
-        "eta",
-        "theta",
-        "iota",
-        "kappa",
-    ]
-    filter_chooser = Chooser(
-        choices=choices,
-        title_text="Filter and select an option:",
-        enable_filtering=True,
-    )
-    value, index = filter_chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def filter_chooser_with_custom_messages() -> None:
-    colors = [
-        "red",
-        "green",
-        "blue",
-        "yellow",
-        "purple",
-        "orange",
-        "pink",
-        "brown",
-        "black",
-        "white",
-    ]
-    custom_messages: ChooserMessages = {
-        "filter_label": "Type to filter options: ",
+    messages: ChooserMessages = {
+        "nav_instructions": "↑↓ Move",
+        "confirm_instructions": "Enter Pick",
     }
-    filter_chooser = Chooser(
-        choices=colors,
-        title_text="Custom Messages Filtered Chooser:",
-        enable_filtering=True,
-        messages=custom_messages,
-    )
-    value, index = filter_chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
+
+    option, _ = Chooser(
+        choices=["Option 1", "Option 2", "Option 3"],
+        title_text="Custom styles",
+        styles=styles,
+        messages=messages,
+    ).run()
+
+    print("Cancelled" if option is None else f"Option: {option}")
 
 
-def basic_file_chooser() -> None:
-    file_chooser = FileChooser(
-        initial_path=".",
-        choose_dirs=False,
-        title_text="Select a file:",
-        width=60,
-    )
-    path = file_chooser.run()  # returns a Path object
-    if path:
-        print(f"You selected: {path.resolve()}")
-    else:
-        print("Cancelled")
-
-
-def fixed_height_file_chooser() -> None:
-    file_chooser = FileChooser(
-        initial_path=".",
-        choose_dirs=False,
-        title_text="Select a file:",
-        header_text="There's a fixed height of 12 lines",
-        height=12,
-        width=60,
-    )
-    path = file_chooser.run()  # returns a Path object
-    if path:
-        print(f"You selected: {path.resolve()}")
-    else:
-        print("Cancelled")
-
-
-def no_width_file_chooser() -> None:
-    file_chooser = FileChooser(
-        initial_path=".",
-        choose_dirs=False,
-        title_text="Select a file:",
-        header_text="Can grow and shrink = bad for usability",
-    )
-    path = file_chooser.run()  # returns a Path object
-    if path:
-        print(f"You selected: {path.resolve()}")
-    else:
-        print("Cancelled")
-
-
-def file_chooser_with_glob_pattern() -> None:
-    """FileChooser with glob patterns to filter specific file types."""
-    file_chooser = FileChooser(
-        initial_path=".",
-        glob=["*.py", "*.md", "*.txt"],
-        exclude_hidden=True,
-        title_text="Select a Python, Markdown, or Text file:",
-        height=12,
-    )
-    path = file_chooser.run()
-    if path:
-        print(f"You selected: {path.resolve()}")
-    else:
-        print("Cancelled")
-
-
-def file_chooser_for_directories() -> None:
-    """FileChooser configured to select directories instead of files."""
-    file_chooser = FileChooser(
-        initial_path=".",
-        choose_dirs=True,
-        exclude_hidden=True,
-        title_text="Select a directory:",
-    )
-    path = file_chooser.run()
-    if path:
-        print(f"You selected directory: {path.resolve()}")
-    else:
-        print("Cancelled")
-
-
-def basic_shortcut_chooser() -> None:
-    choices = [
-        "New File",
-        "Open File",
-        "Save File",
-        "Close File",
-        "Exit Application",
-    ]
-    shortcut_chooser = ShortcutChooser(
-        choices=choices,
-        title_text="Select an action (use shortcuts 1-5):",
-        show_shortcuts=True,
-    )
-    value, index = shortcut_chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def shortcut_chooser_with_custom_keys_and_no_confirm() -> None:
-    choices = [
-        "[u bright_red]C[/]opy",
-        "Paste ([u bright_red]V[/])",
-        "Cut ([u bright_red]X[/])",
-        "Undo ([u bright_red]Z[/])",
-        "Redo ([u bright_red]Y[/])",
-    ]
-    custom_shortcut_keys = ["c", "v", "x", "z", "y"]
-    shortcut_chooser = ShortcutChooser(
-        choices=choices,
-        title_text="Select an action (press c/v/x/z/y):",
-        shortcut_keys=custom_shortcut_keys,
-        no_confirm=True,
-        show_shortcuts=False,
-        strict_mode=True,
-    )
-    value, index = shortcut_chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def borderless_chooser_expanded() -> None:
-    """Chooser without borders that expands to fill terminal width."""
-    choices = ["Option A", "Option B", "Option C", "Option D"]
-    chooser = Chooser(
-        choices=choices,
-        title_text="🎨 Borderless & Expanded",
-        header_text="This chooser has no border and expands to full width",
-        width=0,  # 0 = expand to fill terminal
-        styles={"show_border": False},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def chooser_with_hooks() -> None:
-    """Chooser with before_run, after_run, and on_change hooks."""
-    counter = {"changes": 0}
-
-    def before(control: Chooser) -> None:
-        print("[dim]🔔 Chooser is starting...[/]")
-
-    def after(control: Chooser) -> None:
-        val, _ = control.result
-        print(
-            f"[dim]🔔 Chooser finished. Changes: {counter['changes']}, Result: {val}[/]"
-        )
-
-    def on_change(control: Chooser) -> None:
-        counter["changes"] += 1
-
-    chooser = Chooser(
-        choices=["Red", "Green", "Blue", "Yellow"],
-        title_text="Chooser with Hooks",
-        header_text="Navigate to trigger on_change",
-        before_run=before,
-        after_run=after,
-        on_change=on_change,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-
-
-def chooser_with_custom_keybindings() -> None:
-    """Chooser with custom keybindings (WASD instead of arrows)."""
-    custom_keys = {
-        "up": ["w", "W"],
-        "down": ["s", "S"],
-        "confirm": ["ENTER", "SPACE"],
-        "cancel": ["ESC", "q", "Q"],
-    }
-    chooser = Chooser(
-        choices=["Forward", "Back", "Left", "Right", "Jump"],
-        title_text="WASD Navigation",
-        header_text="Use W/S to navigate, Space/Enter to confirm, Q to cancel",
-        keybindings=custom_keys,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def filter_chooser_with_large_dataset() -> None:
-    """Filtered Chooser with many items demonstrating filtering performance."""
-    # Generate a larger dataset
-    choices = [
-        f"{category}-{i:03d}"
-        for category in ["alpha", "beta", "gamma", "delta", "epsilon"]
-        for i in range(1, 21)
-    ]
-    filter_chooser = Chooser(
-        choices=choices,
-        title_text="🔍 Large Dataset Filter Demo",
-        header_text="Type to filter 100 items",
-        enable_filtering=True,
-        width=0,
-    )
-    value, index = filter_chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def chooser_no_wrap_navigation() -> None:
-    """Chooser with wrap_navigation disabled (stops at ends)."""
-    chooser = Chooser(
-        choices=["First", "Second", "Third", "Fourth", "Last"],
-        title_text="No Wrap Navigation",
-        header_text="Navigation stops at top/bottom (no wrapping)",
-        wrap_navigation=False,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_ocean_blue() -> None:
-    """Chooser with OCEAN_BLUE preset style."""
-    chooser = Chooser(
-        choices=["Whale", "Dolphin", "Shark", "Octopus", "Jellyfish"],
-        title_text="🌊 Ocean Blue Style",
-        header_text="Cool blue tones with bright white text",
+def chooser_with_a_theme() -> None:
+    """styles=OCEAN_BLUE: a built-in theme. Themes on the main menu shows them all."""
+    option, _ = Chooser(
+        choices=["Shark", "Whale", "Octopus", "Jellyfish"],
+        title_text="Ocean blue",
         styles=OCEAN_BLUE,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
+    ).run()
 
-
-def style_forest_green() -> None:
-    """Filtered Chooser with FOREST_GREEN preset style."""
-    chooser = Chooser(
-        choices=["Oak", "Pine", "Maple", "Birch", "Cedar"],
-        title_text="🌲 Forest Green Style",
-        header_text="Natural green theme with high contrast",
-        styles=FOREST_GREEN,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_sunset_orange() -> None:
-    """Filtered Chooser with SUNSET_ORANGE preset style."""
-    chooser = Chooser(
-        choices=["Dawn", "Morning", "Noon", "Dusk", "Twilight"],
-        title_text="🌅 Sunset Orange Style",
-        header_text="Warm yellow/orange palette",
-        styles=SUNSET_ORANGE,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_purple_haze() -> None:
-    """Filtered Chooser with PURPLE_HAZE preset style."""
-    chooser = Chooser(
-        choices=["Lavender", "Violet", "Plum", "Amethyst", "Orchid"],
-        title_text="💜 Purple Haze Style",
-        header_text="Vibrant magenta/purple theme",
-        styles=PURPLE_HAZE,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_cyberpunk() -> None:
-    """Filtered Chooser with CYBERPUNK preset style."""
-    chooser = Chooser(
-        choices=["Neon", "Chrome", "Circuit", "Matrix", "Neural"],
-        title_text="🤖 Cyberpunk Style",
-        header_text="Cyan and magenta neon aesthetic",
-        styles=CYBERPUNK,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_matrix() -> None:
-    """Filtered Chooser with MATRIX preset style."""
-    chooser = Chooser(
-        choices=["Neo", "Trinity", "Morpheus", "Agent Smith", "Oracle"],
-        title_text="💚 Matrix Style",
-        header_text="Green-on-black hacker style",
-        styles=MATRIX,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_bubblegum() -> None:
-    """Filtered Chooser with BUBBLEGUM preset style."""
-    chooser = Chooser(
-        choices=["Cotton Candy", "Lollipop", "Gumdrops", "Taffy", "Rock Candy"],
-        title_text="🍬 Bubblegum Style",
-        header_text="Sweet pink and white inverted theme",
-        styles=BUBBLEGUM,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_terminal_classic() -> None:
-    """Filtered Chooser with TERMINAL_CLASSIC preset style."""
-    chooser = Chooser(
-        choices=["ls", "cd", "grep", "awk", "vim"],
-        title_text="💻 Terminal Classic Style",
-        header_text="Retro green-on-black terminal aesthetic",
-        styles=TERMINAL_CLASSIC,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_midnight_blue() -> None:
-    """Filtered Chooser with MIDNIGHT_BLUE preset style."""
-    chooser = Chooser(
-        choices=["Moon", "Stars", "Night", "Cosmos", "Galaxy"],
-        title_text="🌙 Midnight Blue Style",
-        header_text="Inverted blue theme with white backgrounds",
-        styles=MIDNIGHT_BLUE,
-        enable_filtering=True,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def style_creamsicle() -> None:
-    """Chooser with CREAMSICLE preset style."""
-    chooser = Chooser(
-        choices=["Vanilla", "Orange", "Lemon", "Peach", "Mango"],
-        title_text="🍊 Creamsicle Style",
-        header_text="Yellow and red summer treat theme",
-        styles=CREAMSICLE,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def header_outside_top() -> None:
-    """Header positioned outside the panel, above it."""
-    chooser = Chooser(
-        choices=["Option 1", "Option 2", "Option 3"],
-        title_text="Header Outside Top",
-        header_text="This header appears above the panel",
-        styles={"header_location": "outside_top"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def header_inside_left() -> None:
-    """Header positioned inside the panel, to the left of choices."""
-    chooser = Chooser(
-        choices=["Option 1", "Option 2", "Option 3"],
-        title_text="Header Inside Left",
-        header_text="Left header →",
-        styles={"header_location": "inside_left"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def header_outside_left() -> None:
-    """Header positioned outside the panel, to the left."""
-    chooser = Chooser(
-        choices=["Option 1", "Option 2", "Option 3"],
-        title_text="Header Outside Left",
-        header_text="Outside →",
-        styles={"header_location": "outside_left"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def header_inside_right() -> None:
-    """Header positioned inside the panel, to the right of choices."""
-    chooser = Chooser(
-        choices=["Option 1", "Option 2", "Option 3"],
-        title_text="Header Inside Right",
-        header_text="← Right header",
-        styles={"header_location": "inside_right"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def header_outside_right() -> None:
-    """Header positioned outside the panel, to the right."""
-    chooser = Chooser(
-        choices=["Option 1", "Option 2", "Option 3"],
-        title_text="Header Outside Right",
-        header_text="← Outside",
-        styles={"header_location": "outside_right"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected #{index}: {value}")
-    else:
-        print("Cancelled")
-
-
-def simple_yes_no_borderless() -> None:
-    """Simple yes/no question without borders."""
-    chooser = Chooser(
-        choices=["Yes", "No"],
-        header_text="Do you want to continue?",
-        styles={"show_border": False, "header_location": "outside_left"},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You answered: {value}")
-    else:
-        print("Cancelled")
-
-
-def confirm_cancel_borderless_with_wrapping() -> None:
-    """Confirmation prompt without borders, outside header."""
-    chooser = Chooser(
-        choices=["Confirm", "Cancel"],
-        header_text="You are about to do something really dangerous. This action cannot be undone. Are you 100% sure?",
-        width=80,
-        styles={
-            "show_border": False,
-            "header_location": "outside_left",
-            "body_style": "white on red",
-            "selection_style": "bold bright_white on red",
-            "option_padding": (0, 1),
-        },
-        messages={"instructions": None},
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected: {value}")
-    else:
-        print("Cancelled")
-
-
-def confirm_cancel_with_border_not_transient() -> None:
-    """Confirmation prompt without borders, outside header."""
-    chooser = Chooser(
-        choices=["Confirm", "Cancel"],
-        title_text="!!! [blink]WARNING[/] !!!",
-        header_text="You are about to do something really dangerous. Like the world is going to end if yo umake a mistake. This action cannot be undone. Are you 100% sure?",
-        width=80,
-        styles={
-            "header_location": "outside_left",
-            "body_style": "bold white on red",
-            "border_style": "bold bright_white",
-        },
-        messages={"instructions": None},
-        transient=False,
-    )
-    value, index = chooser.run()
-    if value is not None:
-        print(f"You selected: {value}")
-    else:
-        print("Cancelled")
-
-
-def basic_multi_chooser() -> None:
-    """Basic MultiChooser for selecting multiple items."""
-    choices = [
-        "apple",
-        "banana",
-        "cherry",
-        "date",
-        "elderberry",
-        "fig",
-        "grape",
-        "honeydew",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Select multiple fruits:",
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_preselection() -> None:
-    """MultiChooser with pre-selected items."""
-    choices = [
-        "red",
-        "green",
-        "blue",
-        "yellow",
-        "purple",
-        "orange",
-        "pink",
-        "cyan",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Colors (red, blue, and orange pre-selected):",
-        selected_indices=[0, 2, 5],  # red, blue, orange
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_custom_styles() -> None:
-    """MultiChooser with custom styles and checkbox characters."""
-    custom_styles: ChooserStyles = {
-        "body_style": "white on dark_blue",
-        "border_style": "yellow on dark_blue",
-        "selection_style": "bold bright_white on blue",
-        "footer_style": "yellow",
-        "checkbox_checked": "[✓]",
-        "checkbox_unchecked": "[ ]",
-    }
-    choices = [
-        "Frontend",
-        "Backend",
-        "Database",
-        "DevOps",
-        "QA",
-        "Documentation",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Select project components:",
-        styles=custom_styles,
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_filtering() -> None:
-    """MultiChooser with filtering enabled (disabled by default)."""
-    choices = [
-        "alpha",
-        "beta",
-        "gamma",
-        "delta",
-        "epsilon",
-        "zeta",
-        "eta",
-        "theta",
-        "iota",
-        "kappa",
-    ]
-    custom_messages: ChooserMessages = {}
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Multi-select with filtering enabled:",
-        messages=custom_messages,
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_minimum() -> None:
-    """MultiChooser requiring at least a minimum selection."""
-    choices = [
-        "pizza",
-        "sushi",
-        "tacos",
-        "pasta",
-        "salad",
-        "ramen",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Pick at least two foods:",
-        min_selected=2,
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_maximum() -> None:
-    """MultiChooser enforcing a maximum selection count."""
-    choices = [
-        "python",
-        "javascript",
-        "rust",
-        "go",
-        "c++",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Pick up to two languages:",
-        max_selected=2,
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
-
-
-def multi_chooser_with_range() -> None:
-    """MultiChooser requiring a selection within a range."""
-    choices = [
-        "api",
-        "cli",
-        "ui",
-        "docs",
-        "tests",
-        "ops",
-    ]
-    multi_chooser = MultiChooser(
-        choices=choices,
-        title_text="Pick between 2 and 4 workstreams:",
-        min_selected=2,
-        max_selected=4,
-        width=50,
-    )
-    values, indices = multi_chooser.run()
-    if indices is not None:
-        print(f"You selected: {values}")
-        print(f"Indices: {indices}")
-    else:
-        print("Cancelled")
+    print("Cancelled" if option is None else f"Picked: {option}")
 
 
 chooser_demos = {
     "Chooser": [
         basic_chooser,
-        chooser_with_custom_styles,
-        borderless_chooser_expanded,
+        chooser_starting_on_a_choice,
+        chooser_with_a_long_list,
+        chooser_left_on_screen,
+        chooser_with_custom_keys,
+        chooser_that_stops_at_the_ends,
+        chooser_that_must_be_answered,
         chooser_with_hooks,
-        chooser_with_custom_keybindings,
-        chooser_no_wrap_navigation,
+        chooser_with_a_theme,
+        chooser_with_custom_styles_and_messages,
     ],
-    "Filtered Chooser": [
-        basic_filter_chooser,
-        filter_chooser_with_custom_messages,
-        filter_chooser_with_large_dataset,
+    "Filtering": [
+        chooser_with_filtering,
+        filtering_a_large_list,
     ],
     "MultiChooser": [
         basic_multi_chooser,
-        multi_chooser_with_preselection,
-        multi_chooser_with_custom_styles,
-        multi_chooser_with_filtering,
-        multi_chooser_with_minimum,
-        multi_chooser_with_maximum,
-        multi_chooser_with_range,
-    ],
-    "FileChooser": [
-        basic_file_chooser,
-        fixed_height_file_chooser,
-        no_width_file_chooser,
-        file_chooser_with_glob_pattern,
-        file_chooser_for_directories,
+        multi_chooser_with_items_already_picked,
+        multi_chooser_with_a_count_range,
+        multi_chooser_with_custom_markers,
     ],
     "ShortcutChooser": [
         basic_shortcut_chooser,
-        shortcut_chooser_with_custom_keys_and_no_confirm,
+        shortcut_chooser_that_picks_on_one_key,
     ],
-    "Style Presets": [
-        style_ocean_blue,
-        style_forest_green,
-        style_sunset_orange,
-        style_purple_haze,
-        style_cyberpunk,
-        style_matrix,
-        style_bubblegum,
-        style_terminal_classic,
-        style_midnight_blue,
-        style_creamsicle,
+    "FileChooser": [
+        basic_file_chooser,
+        file_chooser_with_glob_patterns,
+        file_chooser_for_folders,
     ],
-    "Header Positions": [
-        header_outside_top,
-        header_inside_left,
-        header_outside_left,
-        header_inside_right,
-        header_outside_right,
-        simple_yes_no_borderless,
-        confirm_cancel_borderless_with_wrapping,
-        confirm_cancel_with_border_not_transient,
+    "Layout": [
+        chooser_header_locations,
+        chooser_within_width_limits,
+        chooser_that_fills_the_terminal,
+        borderless_full_width_chooser,
     ],
 }

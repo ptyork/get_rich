@@ -529,6 +529,24 @@ def test_chooser_on_confirm_receives_value_index_and_control():
     assert calls[0][2] is chooser
 
 
+def test_chooser_on_confirm_message_shows_overlay_that_the_next_key_only_dismisses():
+    def make():
+        return Chooser(
+            choices=["a", "b", "c"],
+            on_confirm=lambda value: "Not a" if value == "a" else True,
+            console=fake_console(),
+        )
+
+    chooser = make()
+    chooser._prepare()
+    assert chooser._confirm() is False
+    assert chooser._error_message == "Not a"
+
+    # The first DOWN_ARROW only dismisses the error; the second moves to "b".
+    keys = ["ENTER", "DOWN_ARROW", "DOWN_ARROW", "ENTER"]
+    assert make().run(reader=FakeReader(keys)) == ("b", 1)
+
+
 def test_chooser_on_confirm_may_take_only_the_value():
     seen = []
     chooser = Chooser(
@@ -540,3 +558,35 @@ def test_chooser_on_confirm_may_take_only_the_value():
     chooser.run(reader=FakeReader(["ENTER"]))
 
     assert seen == ["a"]
+
+
+def test_chooser_with_duplicate_labels_can_select_second_duplicate():
+    chooser = Chooser(choices=["Apple", "Banana", "Apple"], console=fake_console())
+    # Navigate down twice to reach the second "Apple" (index 2)
+    result = chooser.run(reader=FakeReader(["DOWN_ARROW", "DOWN_ARROW", "ENTER"]))
+    assert result == ("Apple", 2)
+
+
+def test_chooser_and_multi_chooser_markers_fall_back_to_ascii_on_legacy_windows(monkeypatch):
+    from get_rich import MultiChooser
+
+    console = fake_console()
+    monkeypatch.setattr(console, "legacy_windows", True)
+
+    radio = Chooser(
+        choices=["Red", "Green"], styles={"show_selection_markers": True}, console=console
+    )
+    radio._prepare()
+    radio_out = "".join(
+        seg.text for line in console.render_lines(radio._render()) for seg in line
+    )
+    assert "(*) Red" in radio_out
+    assert "( ) Green" in radio_out
+
+    multi = MultiChooser(choices=["Red", "Green"], selected_indices=[0], console=console)
+    multi._prepare()
+    multi_out = "".join(
+        seg.text for line in console.render_lines(multi._render()) for seg in line
+    )
+    assert "[x] Red" in multi_out
+    assert "[ ] Green" in multi_out

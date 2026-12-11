@@ -12,7 +12,21 @@ from .chooser_styles import ChooserStyles
 
 
 class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
-    """A chooser that allows selecting multiple items with checkboxes."""
+    """Several items from a list, with checkboxes.
+
+    Space ticks the highlighted item and Enter confirms. `run()` returns
+    `(choices, indices)`, or `(None, None)` if cancelled with Esc.
+    `min_selected` and `max_selected` are checked when the user confirms.
+
+    Example:
+        >>> extras, indices = MultiChooser(choices=["Tests", "Docs", "CI"], min_selected=1).run()
+    """
+
+    SHOW_SELECTION_MARKERS = True
+    SELECTED_MARKER = "☒"
+    UNSELECTED_MARKER = "☐"
+    SELECTED_MARKER_ASCII = "[x]"
+    UNSELECTED_MARKER_ASCII = "[ ]"
 
     ################################################################@##########
     # INIT: __init__
@@ -37,14 +51,17 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
         styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["MultiChooser"], None] | None = None,
         after_run: Callable[["MultiChooser"], None] | None = None,
         on_change: Callable[["MultiChooser"], None] | None = None,
         on_key: Callable[[str, "MultiChooser"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["MultiChooser"], bool] | None = None,
     ) -> None:
         """Initialize a MultiChooser.
@@ -66,11 +83,14 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
             height=height,
             max_height=max_height,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             wrap_navigation=wrap_navigation,
             styles=styles,
             messages=messages,
             console=console,
             transient=transient,
+            cancellable=cancellable,
             keybindings=keybindings,
             before_run=before_run,
             after_run=after_run,
@@ -91,6 +111,13 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
         self.min_selected = min_selected
         self.max_selected = max_selected
         self.result = (None, None)
+        self.footer_parts.insert(1, self.messages.toggle_instructions)
+
+    ################################################################@##########
+    # OVERRIDE: _key_hints
+    ################################################################@##########
+    def _key_hints(self) -> list[str]:
+        return [self.messages.nav_instructions, self.messages.toggle_instructions]
 
     ################################################################@##########
     # INTERNAL: _selected_count
@@ -127,32 +154,15 @@ class MultiChooser(Chooser[tuple[list[str], list[int]] | tuple[None, None]]):
         return super()._handle_other_key(key)
 
     ################################################################@##########
-    # OVERRIDE: _render_choice_row
+    # OVERRIDE: _is_chosen
     ################################################################@##########
-    def _render_choice_row(self, choice: Chooser.Choice) -> tuple[Text, str]:
-        """Render choice row with caret, checkbox, and full-row highlighting."""
-        checkbox = (
-            self.styles.checkbox_checked
-            if choice.is_selected
-            else self.styles.checkbox_unchecked
-        )
-
-        if choice.is_highlighted:
-            # Highlighted: render with caret, checkbox, and selection style applied to entire row
-            choice_text = Text.from_markup(
-                f"{self.styles.selection_caret} {checkbox} {choice.value.markup}",
-                style=self.styles.selection_style,
-            )
-            return choice_text, self.styles.body_style
-        else:
-            # Not highlighted: render with spacing, checkbox, and no selection style
-            choice_text = Text.from_markup(f"  {checkbox} {choice.value.markup}")
-            return choice_text, self.styles.body_style
+    def _is_chosen(self, choice: Chooser.Choice) -> bool:
+        return choice.is_selected
 
     ################################################################@##########
-    # OVERRIDE: _validate_selection
+    # OVERRIDE: _validate
     ################################################################@##########
-    def _validate_selection(self) -> str | None:
+    def _validate(self) -> str | None:
         """Validate that selected count meets constraints."""
         count = self._selected_count()
         min_sel = self.min_selected

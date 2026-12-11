@@ -8,9 +8,10 @@ from rich.table import Table
 from rich.text import Text
 
 from ..base_control import BaseControl, _BodyRenderSpace
+from ..chooser.chooser_styles import ChooserStyles
 from ..text_buffer import TextBuffer, TextBufferStyle
+from ..text_styles import _current_input_style
 from ..text_control_utils import (
-    invoke_with_supported_args,
     normalize_validators,
     run_validators,
 )
@@ -22,8 +23,19 @@ InputValidator = Callable[[str], ValidatorResult] | Callable[[str, "Input"], Val
 
 
 class Input(BaseControl[str | None]):
-    """A text input control using Rich Live rendering."""
+    """A line of text after a prompt.
 
+    `run()` returns the text, or None if cancelled (only possible with
+    `cancellable=True`). `mask_text` hides a password, `max_length` limits
+    it, `validators` check it, and `multiline=True` lets Ctrl+J add lines
+    like a chat box.
+
+    Example:
+        >>> name = Input(prompt="Name", default_value="Ada").run()
+    """
+
+    # Answer the question: Esc doesn't cancel unless cancellable=True.
+    CANCELLABLE = False
     DEFAULT_KEYBINDINGS: dict[str, Sequence[str]] = {
         "left": ["LEFT_ARROW"],
         "right": ["RIGHT_ARROW"],
@@ -33,13 +45,13 @@ class Input(BaseControl[str | None]):
         "delete": ["DELETE"],
         "newline": ["CTRL_J"],
         "confirm": ["ENTER"],
-        "cancel": ["ESC", "CTRL_C"],
+        "cancel": ["ESC"],
     }
 
     def __init__(
         self,
         *,
-        prompt: str,
+        prompt: str = "",
         default_value: str = "",
         mask_text: bool = False,
         multiline: bool = False,
@@ -53,22 +65,26 @@ class Input(BaseControl[str | None]):
         # height is managed internally by Input (always auto-sized)
         # max_height is managed internally by Input (always auto-sized)
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
-        styles: InputStyles | dict[str, Any] | None = None,
+        styles: InputStyles | ChooserStyles | dict[str, Any] | None = None,
         # minimum_body_height is managed internally by Input
         before_run: Callable[["Input"], None] | None = None,
         after_run: Callable[["Input"], None] | None = None,
         on_change: Callable[["Input"], None] | None = None,
         on_key: Callable[[str, "Input"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["Input"], bool] | None = None,
     ) -> None:
         """Initialize an Input control.
 
         Args:
             prompt (str):
-                Prompt label shown before the editable value.
+                Prompt label shown before the editable value. Hidden, with
+                its prompt character, inside a Dialog that labels the control.
             default_value (str):
                 Initial value shown in the input buffer.
             mask_text (bool):
@@ -79,7 +95,7 @@ class Input(BaseControl[str | None]):
                 It doesn't scroll, so it suits a few lines; use TextArea for
                 longer text in a fixed-size box.
             max_length (int | None):
-                Optional max character length for single-line mode.
+                Optional max character length of the whole value, line breaks included.
             messages (InputMessages | dict[str, Any] | None):
                 Optional message/instruction overrides.
             validators (InputValidator | Sequence[InputValidator] | None):
@@ -97,9 +113,12 @@ class Input(BaseControl[str | None]):
             header_text=header_text,
             footer_text=footer_text,
             width=width,
+            min_width=min_width,
+            max_width=max_width,
             styles=merged_styles,
             messages=messages,
             transient=transient,
+            cancellable=cancellable,
             keybindings=keybindings,
             before_run=before_run,
             after_run=after_run,
@@ -123,14 +142,12 @@ class Input(BaseControl[str | None]):
         )
         self.result: str | None = None
         self._error_message: str | None = None
-        self._show_caret: bool = True
         self.validators = normalize_validators(validators)
 
         self.footer_parts: list[str] = [
             self.messages.edit_instructions,
             self.messages.nav_instructions,
             self.messages.confirm_instructions,
-            self.messages.cancel_instructions,
         ]
         self.footer_parts = [part for part in self.footer_parts if part]
 
@@ -172,9 +189,9 @@ class Input(BaseControl[str | None]):
             self.on_change(self)
 
     ################################################################@##########
-    # INTERNAL: _validate_input
+    # OVERRIDE: _validate
     ################################################################@##########
-    def _validate_input(self) -> str | None:
+    def _validate(self) -> str | None:
         return run_validators(
             validators=self.validators,
             value=self.value,
@@ -187,23 +204,27 @@ class Input(BaseControl[str | None]):
     ################################################################@##########
     def _render_input_line(self) -> Text | Table:
         prompt = Text()
-        prompt.append(self.prompt_text.plain, style=self.styles.prompt_style)
-        prompt.append(self.styles.prompt_char, style=self.styles.prompt_char_style)
+        if self._show_label:
+            styled_prompt = self.prompt_text.copy()
+            styled_prompt.stylize_before(self.styles.prompt_style)
+            prompt.append_text(styled_prompt)
+            prompt.append(self.styles.prompt_char, style=self.styles.prompt_char_style)
 
         content_width: int | None = None
         if self.width and self.width > 0:
             border_width = 4 if self.frame_styles.show_border else 0
-            content_width = self.width - border_width - len(prompt.plain)
+            content_width = self.width - border_width - prompt.cell_len
             content_width = max(1, content_width)
 
         return self.buffer.render(
             prefix=prompt,
             styles=TextBufferStyle(
-                input_style=self.styles.input_style,
+                input_style=_current_input_style(self.styles, self.is_active),
                 caret_style=self.styles.caret_style,
                 caret_mode=self.styles.caret_mode,
+                mask_char=self.styles.mask_char,
             ),
-            show_caret=self._show_caret and self.is_active,
+            show_caret=self.is_active,
             mask_text=self.mask_text,
             content_width=content_width,
         )
@@ -226,7 +247,7 @@ class Input(BaseControl[str | None]):
         table = Table.grid(expand=self.width == 0)
         body_width = None
         if self.width is not None and self.width > 0:
-            body_width = self.width - (4 if self.frame_styles.show_border else 0)
+            body_width = max(1, self.width - (4 if self.frame_styles.show_border else 0))
         if body_width is not None:
             table.add_column(width=body_width)
         else:
@@ -236,17 +257,16 @@ class Input(BaseControl[str | None]):
         return table
 
     ################################################################@##########
-    # OVERRIDE: _prepare
+    # OVERRIDE: _key_hints
     ################################################################@##########
-    def _prepare(self) -> None:
-        self._show_caret = True
+    def _key_hints(self) -> list[str]:
+        return [self.messages.newline_instructions] if self.multiline else []
 
     ################################################################@##########
     # OVERRIDE: _handle_key
     ################################################################@##########
     def _handle_key(self, key: str) -> str | None:
         if key in self.keybindings.get("confirm", []):
-            self._show_caret = False
             return "confirm"
 
         normalized_key = key
@@ -276,19 +296,13 @@ class Input(BaseControl[str | None]):
     # OVERRIDE: _confirm
     ################################################################@##########
     def _confirm(self) -> bool:
-        validation_error = self._validate_input()
+        validation_error = self._validate()
         if validation_error:
             self._error_message = validation_error
             return False
 
-        if self.on_confirm:
-            accepted = bool(
-                invoke_with_supported_args(
-                    self.on_confirm, self.value, self
-                )
-            )
-            if not accepted:
-                return False
+        if not self._run_on_confirm(self.value):
+            return False
 
         self.result = self.value
         self._error_message = None

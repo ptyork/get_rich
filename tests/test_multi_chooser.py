@@ -400,29 +400,32 @@ def test_multi_chooser_on_confirm_hook():
 # ============================================================================
 
 
-def test_multi_chooser_uses_default_styles():
-    """Test that MultiChooser applies default styles including checkboxes."""
-    from get_rich.chooser.chooser_styles import _merge_styles
-
-    chooser = MultiChooser(choices=["a", "b"], console=fake_console())
-    defaults = _merge_styles()
-
-    assert chooser.styles.checkbox_checked == defaults.checkbox_checked
-    assert chooser.styles.checkbox_unchecked == defaults.checkbox_unchecked
+def row_texts(chooser) -> list[str]:
+    lines = chooser.console.render_lines(chooser._render())
+    return ["".join(seg.text for seg in line) for line in lines]
 
 
-def test_multi_chooser_custom_checkbox_styles():
-    """Test custom checkbox characters."""
-    custom_styles = {
-        "checkbox_checked": "[✓]",
-        "checkbox_unchecked": "[ ]",
-    }
+def test_multi_chooser_shows_checkboxes_by_default():
+    chooser = MultiChooser(choices=["a", "b"], selected_indices=[1], console=fake_console())
+    chooser._prepare()
+
+    rows = row_texts(chooser)
+    assert any("▶ ☐ a" in row for row in rows)
+    assert any("  ☒ b" in row for row in rows)
+
+
+def test_multi_chooser_custom_markers_keep_rows_aligned():
     chooser = MultiChooser(
-        choices=["a", "b"], styles=custom_styles, console=fake_console()
+        choices=["a", "b"],
+        selected_indices=[0],
+        styles={"selected_marker": "[✓]", "unselected_marker": "[ ]"},
+        console=fake_console(),
     )
+    chooser._prepare()
 
-    assert chooser.styles.checkbox_checked == "[✓]"
-    assert chooser.styles.checkbox_unchecked == "[ ]"
+    rows = row_texts(chooser)
+    assert any("▶ [✓] a" in row for row in rows)
+    assert any("  [ ] b" in row for row in rows)
 
 
 def test_multi_chooser_validation_messages():
@@ -440,7 +443,7 @@ def test_multi_chooser_validation_messages():
     )
 
     # The error message should use the custom format
-    error = chooser._validate_selection()
+    error = chooser._validate()
     assert error is not None
     assert "Need at least" in error
 
@@ -487,3 +490,9 @@ def test_multi_chooser_many_choices():
     values, indices = chooser.run(reader=reader)
 
     assert set(indices) == {0, 5}
+
+
+def test_footer_mentions_the_toggle_key():
+    chooser = MultiChooser(choices=["a", "b"], console=fake_console())
+
+    assert chooser.footer_parts == ["↑↓ Navigate", "Space Toggle", "Enter Confirm"]

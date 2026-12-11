@@ -1,23 +1,33 @@
 from __future__ import annotations
 
-from typing import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from os import sep, stat
 from pathlib import Path
 import sys
+from typing import Any, Callable, Iterable, Mapping, Sequence
 
 from rich.console import Console
 from rich.text import Text
 
-from ..key_reader import KeyReader
-from ..text_control_utils import invoke_with_supported_args
 from .chooser_control import Chooser
 from .chooser_messages import ChooserMessages
 from .chooser_styles import ChooserStyles
 
 IS_WINDOWS = sys.platform == "win32"
+IS_MACOS = sys.platform == "darwin"
 
 if IS_WINDOWS:
     import ctypes
+
+
+@dataclass(frozen=True)
+class _FileEntry:
+    """Structured metadata for one displayed FileChooser row."""
+
+    label: Text
+    path: Path
+    is_directory: bool
+    is_select_current: bool = False
 
 
 def _is_hidden(p: Path) -> bool:
@@ -33,29 +43,83 @@ def _is_hidden(p: Path) -> bool:
                 return True
         except (OSError, AttributeError):
             pass
+    # macOS-specific BSD UF_HIDDEN flag check (e.g. ~/Library, chflags hidden)
+    elif IS_MACOS:
+        try:
+            flags = int(getattr(stat(p), "st_flags", 0))
+            UF_HIDDEN = 0x8000
+            if flags & UF_HIDDEN:
+                return True
+        except OSError:
+            pass
     return False
 
 
 def _get_volumes_win32() -> dict[str, str] | None:
     if IS_WINDOWS:
         kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-        drive_mask = kernel32.GetLogicalDrives()
-        volumes = {}
-        for i in range(26):
-            if not drive_mask & (1 << i):
-                continue
-            drive = f"{chr(ord('A') + i)}:\\"
-            label = ctypes.create_unicode_buffer(261)
-            if kernel32.GetVolumeInformationW(drive, label, len(label), None, None, None, None, 0):
-                volumes[drive] = label.value
-            else:
-                volumes[drive] = "Local Disk"
-        return volumes
+        kernel32.GetLogicalDrives.argtypes = []
+        kernel32.GetLogicalDrives.restype = ctypes.c_uint32
+        kernel32.SetErrorMode.argtypes = [ctypes.c_uint]
+        kernel32.SetErrorMode.restype = ctypes.c_uint
+        kernel32.GetVolumeInformationW.argtypes = [
+            ctypes.c_wchar_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+            ctypes.c_wchar_p,
+            ctypes.c_uint32,
+        ]
+        kernel32.GetVolumeInformationW.restype = ctypes.c_int
+
+        SEM_FAILCRITICALERRORS = 0x0001
+        prev_mode = kernel32.SetErrorMode(SEM_FAILCRITICALERRORS)
+        try:
+            drive_mask = kernel32.GetLogicalDrives()
+            volumes: dict[str, str] = {}
+            for i in range(26):
+                if not drive_mask & (1 << i):
+                    continue
+                drive = f"{chr(ord('A') + i)}:\\"
+                label = ctypes.create_unicode_buffer(261)
+                if kernel32.GetVolumeInformationW(
+                    drive, label, len(label), None, None, None, None, 0
+                ):
+                    volumes[drive] = label.value or "Local Disk"
+                else:
+                    volumes[drive] = "Local Disk"
+            return volumes
+        finally:
+            kernel32.SetErrorMode(prev_mode)
     return None
 
 
-class FileChooser(Chooser):
-    """A chooser that allows selection of a file or directory."""
+def _safe_is_dir(p: Path) -> bool:
+    try:
+        return p.is_dir()
+    except OSError:
+        return False
+
+
+def _safe_is_file(p: Path) -> bool:
+    try:
+        return p.is_file()
+    except OSError:
+        return False
+
+
+class FileChooser(Chooser[Path | None]):
+    """A file, or with `choose_dirs=True` a folder, picked by browsing.
+
+    Enter opens a folder and `../` goes up. `glob` limits the files shown.
+    When a folder has more entries than fit, typing filters them. `run()`
+    returns a `Path`, or None if cancelled with Esc.
+
+    Example:
+        >>> report = FileChooser(initial_path="reports", glob=["*.pdf", "*.xlsx"]).run()
+    """
 
     ################################################################@##########
     # INIT: __init__
@@ -75,7 +139,7 @@ class FileChooser(Chooser):
         selected_index: int | None = None,
         selected_value: str | None = None,
         wrap_navigation: bool = True,
-        messages: ChooserMessages | None = None,
+        messages: ChooserMessages | dict[str, Any] | None = None,
         console: Console | None = None,
         title_text: str | Text | None = None,
         header_text: str | Text | None = None,
@@ -83,14 +147,17 @@ class FileChooser(Chooser):
         height: int | None = None,
         max_height: int | None = None,
         width: int | None = None,
+        min_width: int | None = None,
+        max_width: int | None = None,
         transient: bool = True,
+        cancellable: bool | None = None,
         keybindings: Mapping[str, Sequence[str]] | None = None,
-        styles: ChooserStyles | None = None,
+        styles: ChooserStyles | dict[str, Any] | None = None,
         before_run: Callable[["FileChooser"], None] | None = None,
         after_run: Callable[["FileChooser"], None] | None = None,
         on_change: Callable[["FileChooser"], None] | None = None,
         on_key: Callable[[str, "FileChooser"], str | None] | None = None,
-        on_confirm: Callable[..., bool] | None = None,
+        on_confirm: Callable[..., bool | str] | None = None,
         should_confirm: Callable[["FileChooser"], bool] | None = None,
     ) -> None:
         """
@@ -105,7 +172,7 @@ class FileChooser(Chooser):
             files_at_top (bool):
                 If True, lists files grouped together before directories.
                 Otherwise all files and directories are sorted together
-                alphabetically. The special `.` and `..` dirs will alwasys
+                alphabetically. The special `.` and `..` dirs will always
                 appear at the top regardless of this setting (default: True).
             exclude_hidden (bool):
                 If True, excludes hidden files and directories (default: False).
@@ -115,9 +182,8 @@ class FileChooser(Chooser):
                 A glob pattern or list of patterns to filter files. Does not
                 apply to directories. (default: "*").
             auto_filter (bool):
-                If True, disables file filtering until the number of files /
-                folders exceeds the height. Setting disable_filtering to True
-                overrides this behavior by always disabling filtering entirrely.
+                If True, typing filters the list only when the folder has
+                more entries than fit; otherwise filtering is always on
                 (default: True).
         """
         self.current_path: Path = Path(initial_path)
@@ -125,8 +191,11 @@ class FileChooser(Chooser):
         self.files_at_top: bool = files_at_top
         self.exclude_hidden: bool = exclude_hidden
         self.exclude_dunder: bool = exclude_dunder
-        self.glob: Iterable[str] = glob
+        self.glob: tuple[str, ...] = (glob,) if isinstance(glob, str) else tuple(glob)
         self.auto_filter: bool = auto_filter
+        self._choice_entries: list[_FileEntry] = []
+        self._initial_selected_index: int | None = selected_index
+        self._initial_selected_value: str | None = selected_value
 
         super().__init__(
             choices=[],
@@ -136,8 +205,10 @@ class FileChooser(Chooser):
             height=height,
             max_height=max_height,
             width=width,
-            selected_index=selected_index,
-            selected_value=selected_value,
+            min_width=min_width,
+            max_width=max_width,
+            selected_index=None,
+            selected_value=None,
             keybindings=keybindings,
             wrap_navigation=wrap_navigation,
             styles=styles,
@@ -145,6 +216,7 @@ class FileChooser(Chooser):
             enable_filtering=True,
             console=console,
             transient=transient,
+            cancellable=cancellable,
             before_run=before_run,
             after_run=after_run,
             on_change=on_change,
@@ -152,7 +224,32 @@ class FileChooser(Chooser):
             on_confirm=on_confirm,
             should_confirm=should_confirm,
         )
-        # Parent already calls _prepare_choices() which builds file list
+        self.result = None
+
+    ################################################################@##########
+    # INTERNAL: _highlighted_entry
+    ################################################################@##########
+    def _highlighted_entry(self) -> _FileEntry | None:
+        choice = self.highlighted_choice
+        if choice is None or not (0 <= choice.index < len(self._choice_entries)):
+            return None
+        return self._choice_entries[choice.index]
+
+    ################################################################@##########
+    # PROPERTY: value
+    ################################################################@##########
+    @property
+    def value(self) -> Path | None:
+        """Return the currently highlighted file/directory Path, or None."""
+        entry = self._highlighted_entry()
+        if entry is None:
+            return None
+        if not self.choose_dirs and entry.is_directory:
+            return None
+        try:
+            return entry.path.resolve()
+        except OSError:
+            return entry.path
 
     ################################################################@##########
     # OVERRIDE: _prepare_choices
@@ -161,141 +258,231 @@ class FileChooser(Chooser):
         """Build the file/directory list and prepare for display."""
         # Determine current directory and selected file
         highlighted_file = ""
-        path = self.current_path = self.current_path.resolve()
+        try:
+            path = self.current_path.resolve()
+        except OSError:
+            path = Path(".").resolve()
         if not path.exists():
-            path = self.current_path = Path(".").resolve()
-        elif path.is_file():
+            path = Path(".").resolve()
+        elif _safe_is_file(path):
             highlighted_file = path.name
-            path = self.current_path = path.parent.resolve()
+            path = path.parent.resolve()
+        self.current_path = path
 
-        dirs = []
-        for dir_ in path.iterdir():
-            if not dir_.is_dir():
-                continue
-            if self.exclude_hidden and _is_hidden(dir_):
-                continue
-            if self.exclude_dunder and dir_.name.startswith("__"):
-                continue
-            dir_str = f"{dir_.name}{sep} "  # trailing space needed to fix weird trailing \ issue on Windows
-            dirs.append(dir_str)
-
-        files: set[str] = set()
-        globs = [self.glob] if isinstance(self.glob, str) else self.glob
-        for pattern in globs:
-            for file in path.glob(pattern):
-                if not file.is_file():
+        dir_entries: list[_FileEntry] = []
+        try:
+            for dir_ in path.iterdir():
+                if not _safe_is_dir(dir_):
                     continue
-                if self.exclude_hidden and _is_hidden(file):
+                if self.exclude_hidden and _is_hidden(dir_):
                     continue
-                if self.exclude_dunder and file.name.startswith("__"):
+                if self.exclude_dunder and dir_.name.startswith("__"):
                     continue
-                files.add(file.name)
+                dir_entries.append(
+                    _FileEntry(
+                        label=Text(f"{dir_.name}{sep}"),
+                        path=dir_,
+                        is_directory=True,
+                    )
+                )
+        except OSError as exc:
+            self._error_message = f"Cannot read directory: {exc.strerror or exc}"
 
-        dirs = sorted(dirs, key=str.casefold)
-        sorted_files = sorted(files, key=str.casefold)
+        file_map: dict[str, Path] = {}
+        if not self.choose_dirs:
+            for pattern in self.glob:
+                try:
+                    for file in path.glob(pattern):
+                        if not _safe_is_file(file):
+                            continue
+                        if self.exclude_hidden and _is_hidden(file):
+                            continue
+                        if self.exclude_dunder and file.name.startswith("__"):
+                            continue
+                        file_map[file.name] = file
+                except OSError:
+                    continue
 
-        text_choices: list[Text] = []
+        dir_entries.sort(key=lambda e: e.label.plain.casefold())
+        file_entries = [
+            _FileEntry(label=Text(name), path=file_map[name], is_directory=False)
+            for name in sorted(file_map, key=str.casefold)
+        ]
+
+        entries: list[_FileEntry] = []
         if self.choose_dirs:
-            text_choices.append(Text.from_markup(f"SELECT {path}{sep}"))
-        else:
-            text_choices.append(
-                Text.from_markup(
-                    f".{sep}    [{self.styles.full_path_style}]({path})[/]"
+            path_str = str(path)
+            display_dir = path_str if path_str.endswith(sep) else f"{path_str}{sep}"
+            entries.append(
+                _FileEntry(
+                    label=Text(f"SELECT {display_dir}"),
+                    path=path,
+                    is_directory=True,
+                    is_select_current=True,
                 )
             )
+        else:
+            entries.append(
+                _FileEntry(
+                    label=Text.assemble(
+                        f".{sep}    ",
+                        (f"({path})", self.styles.full_path_style),
+                    ),
+                    path=path,
+                    is_directory=True,
+                )
+            )
+
         if path.parent and path.parent != path:
-            text_choices.append(
-                Text.from_markup(
-                    f"..{sep}   [{self.styles.full_path_style}]({path.parent})[/]"
+            entries.append(
+                _FileEntry(
+                    label=Text.assemble(
+                        f"..{sep}   ",
+                        (f"({path.parent})", self.styles.full_path_style),
+                    ),
+                    path=path.parent,
+                    is_directory=True,
                 )
             )
         elif IS_WINDOWS and path == Path(path.anchor):
             # On Windows, at root of drive, show other drives
             volumes = _get_volumes_win32()
             if volumes:
-                drive_choices = []
                 for drive, vol in volumes.items():
-                    if Path(drive) != path:
-                        drive_choices.append(
-                            Text.from_markup(
-                                f"{drive}   [{self.styles.full_path_style}]({vol})[/]"
+                    drive_path = Path(drive)
+                    if drive_path != path:
+                        entries.append(
+                            _FileEntry(
+                                label=Text.assemble(
+                                    f"{drive}   ",
+                                    (f"({vol})", self.styles.full_path_style),
+                                ),
+                                path=drive_path,
+                                is_directory=True,
                             )
                         )
-                text_choices = drive_choices + text_choices
 
-        all_choices = dirs
-        selected_index = 0  # default for choose_dirs mode
-        if not self.choose_dirs:
-            all_choices = sorted_files + dirs
+        special_count = len(entries)
+        if self.choose_dirs:
+            content_entries = dir_entries
+            selected_index = 0  # SELECT row
+        else:
+            content_entries = file_entries + dir_entries
             if not self.files_at_top:
-                all_choices.sort(key=str.casefold)
-            if all_choices:
-                selected_index = len(text_choices)  # first non-special entry
-                if highlighted_file in all_choices:
-                    selected_index += all_choices.index(highlighted_file)
+                content_entries.sort(key=lambda e: e.label.plain.casefold())
+            selected_index = 0
+            if content_entries:
+                selected_index = special_count  # first non-special entry
+                if highlighted_file:
+                    for offset, item in enumerate(content_entries):
+                        if not item.is_directory and item.path.name == highlighted_file:
+                            selected_index = special_count + offset
+                            break
 
-        text_choices.extend([Text.from_markup(name) for name in all_choices])
-
-        # Update choices and selected index
+        entries.extend(content_entries)
+        self._choice_entries = entries
         self.all_choices = [
-            Chooser.Choice(i, text) for i, text in enumerate(text_choices)
+            Chooser.Choice(i, entry.label) for i, entry in enumerate(entries)
         ]
+
+        # Apply any caller-requested initial selection once.
+        if self._initial_selected_index is not None:
+            if 0 <= self._initial_selected_index < len(self.all_choices):
+                selected_index = self._initial_selected_index
+            self._initial_selected_index = None
+            self._initial_selected_value = None
+        elif self._initial_selected_value:
+            target = self._initial_selected_value.lower()
+            for i, choice in enumerate(self.all_choices):
+                if choice.value.plain.lower() == target:
+                    selected_index = i
+                    break
+            self._initial_selected_value = None
 
         if selected_index < len(self.all_choices):
             self.highlighted_choice = self.all_choices[selected_index]
 
         # Dynamically enable/disable filtering based on list size
-        # Calculate visible count to determine if filtering is needed
         if self.auto_filter:
-            visible_count = self._visible_count(self.all_choices, 0)
-            if len(self.all_choices) > visible_count:
-                # Only enable filtering if we have more items than visible space
-                self.enable_filtering = True
-            else:
-                # Disable filtering if everything fits on screen
-                self.enable_filtering = False
+            available_height = self._last_body_height
+            if available_height == -1:
+                header = self._get_header_renderable() if self._show_label else None
+                footer = self._get_footer_renderable() if self._show_footer else None
+                _, body_space = self._frame_resolve_body_space(
+                    header=header, footer=footer
+                )
+                available_height = body_space.height
+            visible_count = self._visible_count(
+                self.all_choices, 0, available_body_height=available_height
+            )
+            self.enable_filtering = len(self.all_choices) > visible_count
         else:
-            # If auto_filter is False, always enable filtering
             self.enable_filtering = True
 
         # Call parent to apply text filtering and build filtered_choices
         super()._prepare_choices()
 
     ################################################################@##########
+    # OVERRIDE: _validate
+    ################################################################@##########
+    def _validate(self) -> str | None:
+        entry = self._highlighted_entry()
+        if entry is None:
+            return "Please select an item"
+        if not self.choose_dirs and entry.is_directory:
+            return "Please select a file"
+        return None
+
+    ################################################################@##########
     # OVERRIDE: _confirm
     ################################################################@##########
     def _confirm(self) -> bool:
         """Enter a chosen directory, or accept the chosen path."""
-        selected_value = str(self.highlighted_choice)
-        selected_index = (
-            self.highlighted_choice.index if self.highlighted_choice else 0
-        )
-        # Rows are "name", "name/ ", or "./    (full path)" for ., .. and drives.
-        selected_name = selected_value.split("   (")[0].rstrip()
+        entry = self._highlighted_entry()
+        if entry is None:
+            return False
 
         if self.choose_dirs:
-            if selected_index != 0:
-                self.current_path = Path(self.current_path / selected_name).resolve()
+            if not entry.is_select_current:
+                self.current_path = entry.path.resolve()
+                self.filter_text = ""
                 return False
         else:
-            self.current_path = Path(self.current_path / selected_name).resolve()
-            if self.current_path.is_dir():
+            if entry.is_directory:
+                self.current_path = entry.path.resolve()
+                self.filter_text = ""
                 return False
 
-        if self.on_confirm and not invoke_with_supported_args(
-            self.on_confirm, self.current_path, self
-        ):
+        target = entry.path.resolve()
+        self.current_path = target
+        if not self._run_on_confirm(target):
             return False
         self._error_message = None
-        self._set_confirmed_result()
+        self.result = target
         return True
 
     ################################################################@##########
-    # OVERRIDE: run
+    # INTERNAL: _confirm_for_dialog
     ################################################################@##########
-    def run(self, *, reader: KeyReader | None = None) -> Path | None:  # type: ignore[override]
-        sel, _ = super().run(reader=reader)
-        if not sel:
-            return None
-        else:
-            return self.current_path  # set in _on_confirm
+    def _confirm_for_dialog(self) -> bool:
+        """Validate and confirm for Dialog.validate() without navigating into folders."""
+        error = self._validate()
+        if error:
+            self._error_message = error
+            return False
+        entry = self._highlighted_entry()
+        if entry is None:
+            return False
+        target = entry.path.resolve()
+        self.current_path = target
+        if not self._run_on_confirm(target):
+            return False
+        self._error_message = None
+        self.result = target
+        return True
+
+    ################################################################@##########
+    # OVERRIDE: _cancel
+    ################################################################@##########
+    def _cancel(self) -> None:
+        self.result = None
