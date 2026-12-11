@@ -1,11 +1,6 @@
 # Recipes
 
-Worked examples of common jobs.
-
 ## A main menu
-
-A `ShortcutChooser` with `no_confirm=True` makes a menu where one key press
-does the job. Loop until the user quits or presses Esc:
 
 ```python
 from get_rich import ShortcutChooser
@@ -22,16 +17,12 @@ def main_menu() -> None:
         if action in (None, "Quit"):
             break
         if action == "Add an item":
-            add_item()  # your own functions
+            add_item()
         else:
             list_items()
 ```
 
-## Ask only when someone is there
-
-Take answers from arguments first, and prompt only for what's missing, and
-only when there's a terminal to prompt in. The same script then works by hand
-and in CI:
+## Prompt for missing arguments
 
 ```python
 import argparse
@@ -45,17 +36,12 @@ args = parser.parse_args()
 
 env = args.env
 if env is None:
-    if not sys.stdin.isatty():
-        parser.error("--env is required when not run interactively")
     env, _ = Chooser(title_text="Deploy to", choices=["dev", "staging", "production"]).run()
     if env is None:
         sys.exit("Cancelled")
 ```
 
 ## Type the name to confirm
-
-For something that can't be undone, a Yes/No is easy to click through. Make
-the user type the name instead:
 
 ```python
 from get_rich import NOTE_DANGER, Input, Note
@@ -71,9 +57,7 @@ if typed is None:
     raise SystemExit("Nothing deleted")
 ```
 
-## A wizard that can go back
-
-Esc cancels a chooser, so a step-by-step wizard can treat it as "back":
+## A wizard with Esc for back
 
 ```python
 from get_rich import Chooser, MultiChooser
@@ -89,7 +73,7 @@ step = 0
 while 0 <= step < len(steps):
     name, ask = steps[step]
     answer = ask()
-    if answer is None:  # Esc: back a step, or out from the first
+    if answer is None:
         step -= 1
     else:
         answers[name] = answer
@@ -100,8 +84,6 @@ if step == len(steps):
 ```
 
 ## Edit settings in a form
-
-Fill a dialog from the current settings and save what comes back:
 
 ```python
 import json
@@ -142,9 +124,6 @@ if values is not None:
 
 ## Let users pick a theme
 
-`THEMES` maps each theme's name to its styles, so a chooser can offer them
-all:
-
 ```python
 from get_rich import THEMES, Chooser, Input
 
@@ -154,12 +133,7 @@ styles = THEMES[name] if name else {}
 city = Input(prompt="City", styles=styles).run()
 ```
 
-Pass the chosen `styles` to every control your app creates.
-
-## A record of the answers
-
-With `transient=False`, each answered control stays on screen, so the
-terminal ends up holding a transcript of the session:
+## Keep a transcript
 
 ```python
 from get_rich import Confirm, Input

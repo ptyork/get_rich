@@ -1,14 +1,14 @@
 # Controls
 
-A tour of every control. Each is created with keyword arguments and shown
-with `run()`. They all share a frame (`title_text`, `header_text`,
-`footer_text`), sizing, styles, messages, key bindings and hooks, covered in
-[Styling](styling.md), [Keys](keys.md) and [Validation and Hooks](validation.md).
-The [API reference](references/controls.md) lists every argument.
+Every control takes keyword arguments and is shown with `run()`. The options
+they share (frame text, sizes, styles, messages, keys and hooks) are covered in
+[Styling](styling.md), [Keys](keys.md) and
+[Validation and Hooks](validation.md). The
+[API reference](references/controls.md) lists every argument.
 
 ## Input
 
-A line of text after a prompt.
+A line of text.
 
 ```python
 from get_rich import Input
@@ -22,13 +22,8 @@ code = Input(prompt="Code", max_length=6).run()
 Name> Ada
 ```
 
-The usual editing keys work: arrows, Home, End, Backspace and Delete.
-`prompt` supports Rich markup. `mask_text=True` shows `•` for each character.
-`max_length` stops typing at that many characters.
-
-With `multiline=True`, Ctrl+J starts a new line and the input grows a line at
-a time, like a chat box. It suits a few lines; for anything longer, use a
-`TextArea`.
+With `multiline=True`, Ctrl+J adds a line and the input grows to fit. For more
+than a few lines, use a `TextArea`.
 
 ## TextArea
 
@@ -42,13 +37,11 @@ from get_rich import TextArea
 message = TextArea(title_text="Commit message", height=9, width=56).run()
 ```
 
-Enter confirms and Ctrl+J adds a line (swap them with
-[key bindings](keys.md#changing-keys) if you prefer). Without a `height`, the
-box grows with its text (wrapped lines included) up to `max_height` or the
-terminal height, then scrolls. `wrap=False` scrolls long lines sideways instead
-of wrapping them, `max_lines` and `max_length` limit how much can be typed, and
-`tab_size` sets how many spaces Tab and pasted `\t` expand to (default `4`; set
-`None` to keep literal `\t`).
+Enter confirms and Ctrl+J adds a line; [key bindings](keys.md#changing-keys)
+can swap them. Without a `height`, the box grows with its text up to
+`max_height` or the terminal's height, then scrolls. `wrap=False` scrolls long
+lines sideways instead. `max_lines` and `max_length` limit the text. Tabs are
+expanded to `tab_size` spaces (default 4); `tab_size=None` keeps them as tabs.
 
 ## Confirm
 
@@ -64,14 +57,10 @@ answer, index = Confirm(prompt="Delete 3 files?", choices=["Yes", "No"], default
 Delete 3 files?   Yes  ► No ◄
 ```
 
-Left and Right (or Tab) move between the answers. Any number of choices
-works: `["Yes", "No", "Always", "Never"]`. Starting on the safe answer with
-`default_index` is good manners for anything destructive.
-
 ## Chooser
 
-One item from a list. Long lists scroll, and `enable_filtering=True` narrows
-the list as the user types.
+One item from a list. `enable_filtering=True` narrows the list as the user
+types.
 
 ![A Chooser of countries, filtered to those containing "land"](_images/chooser.png)
 
@@ -86,14 +75,13 @@ country, index = Chooser(
 ).run()
 ```
 
-`selected_value` (or `selected_index`) starts the highlight on an item.
-Choices can contain Rich markup, such as `"[green]Running[/green]"`; the
-returned value is the plain text. Up at the top of the list wraps to the
-bottom, unless `wrap_navigation=False`.
+`selected_value` or `selected_index` sets the starting item. Choices can
+contain Rich markup, such as `"[green]Running[/green]"`; the returned value is
+the plain text.
 
 ## MultiChooser
 
-Several items from a list, with checkboxes. Space ticks the highlighted item.
+Several items from a list. Space toggles an item.
 
 ```python
 from get_rich import MultiChooser
@@ -117,12 +105,9 @@ extras, indices = MultiChooser(
 ╰─────────────────────────────────────────────────────────╯
 ```
 
-`min_selected` and `max_selected` are checked when the user presses Enter,
-with a message saying what's wrong.
-
 ## ShortcutChooser
 
-One item by pressing its key: a menu you can drive without the arrow keys.
+One item by pressing its key.
 
 ```python
 from get_rich import ShortcutChooser
@@ -144,14 +129,13 @@ action, _ = ShortcutChooser(
 ╰──────────────────────────╯
 ```
 
-Without `shortcut_keys` the items are numbered 1 to 9, then 0. A shortcut
-moves the highlight, and Enter confirms it; with `no_confirm=True` the
-shortcut picks the item at once.
+Without `shortcut_keys`, items are numbered 1 to 9, then 0. A shortcut
+highlights its item, and Enter confirms it. With `no_confirm=True`, the
+shortcut confirms it.
 
 ## FileChooser
 
-A file, or with `choose_dirs=True` a folder. Enter opens a folder; `../`
-goes up.
+A file, or a folder with `choose_dirs=True`.
 
 ![A FileChooser in a reports folder, showing PDFs and spreadsheets](_images/file-chooser.png)
 
@@ -166,18 +150,15 @@ report = FileChooser(
 ).run()  # a pathlib.Path
 ```
 
-`glob` limits the files shown (folders always show). `exclude_hidden` hides
-dotfiles, Windows hidden files and macOS `UF_HIDDEN` items (such as
-`~/Library`), and `exclude_dunder` hides `__pycache__`-style names. When a
-folder has more entries than fit, typing filters them. On Windows, the top of a
-drive also lists the other drives, so the user can switch between them.
-`min_width` stops the box changing width from one folder to the next.
+`glob` filters the files. `exclude_hidden` hides hidden files and folders, and
+`exclude_dunder` hides names like `__pycache__`. On Windows, the top of a drive
+also lists the other drives.
 
 ## Note
 
-Not a question: a warning, a hint or a status line. On its own,
-`Note(...).run()` prints it. In a [dialog](dialogs.md#notes), the user tabs
-past it, and its text can change as they type.
+Text the user doesn't answer: a warning, hint or status line. On its own,
+`run()` prints it. In a [dialog](dialogs.md#notes), its text can be updated
+as the user types.
 
 ![Four notes: danger, warning, success and info](_images/notes.png)
 
@@ -190,12 +171,8 @@ Note("The last backup finished an hour ago.", styles=NOTE_SUCCESS).run()
 Note("Changes apply after a restart.", styles=NOTE_INFO).run()
 ```
 
-Each preset has its own glyph (`×` `!` `✓` `i`), so the kind of note is clear
-even without color. With a `title_text`, the glyph goes on both sides of the
-title instead: `! Warning !`. Long text wraps, with the lines indented past
-the glyph.
+With a `title_text`, the glyph goes in the title: `! Warning !`.
 
 ## Dialog
 
-Several controls in one form. It has a page of its own:
-[Dialogs](dialogs.md).
+See [Dialogs](dialogs.md).

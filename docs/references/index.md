@@ -1,14 +1,10 @@
 # API Reference
 
-The [guide](../getting-started.md) explains how the pieces fit together, with
-examples. These pages list every class, argument and key.
-
 Everything is imported from the package root: `from get_rich import Chooser, Input, ...`.
 
 ## Controls
 
-**[Controls](controls.md)**: each one is created with keyword arguments and
-shown with `run()`.
+**[Controls](controls.md)**
 
 - `Input`: one line of text
 - `TextArea`: several lines of text
@@ -17,7 +13,7 @@ shown with `run()`.
 - `MultiChooser`: several items from a list
 - `ShortcutChooser`: one item by key press
 - `FileChooser`: a file or directory
-- `Note`: text the user doesn't answer: a warning, hint or status line
+- `Note`: a warning, hint or status line
 - `BaseControl`: the arguments and hooks every control shares
 
 **[Dialog](dialog.md)**: several controls in one form.

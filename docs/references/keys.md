@@ -1,8 +1,7 @@
 # Keys
 
-Controls read keys through a `KeyReader`. You only need one directly to read
-keys in your own code, or to drive a control from a script or test by passing
-`reader=` to `run()`.
+Controls read keys through a `KeyReader`. Pass your own to `run(reader=...)`
+to script keys in tests.
 
 ::: get_rich.get_key_reader
 

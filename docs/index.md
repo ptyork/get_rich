@@ -8,15 +8,12 @@
 
 ## What's in this guide
 
-- [Getting Started](getting-started.md): install, ask a first question, and
-  what comes back
-- [Controls](controls.md): a tour of every control, with examples
-- [Dialogs](dialogs.md): forms with labels, buttons, errors and notes
-- [Validation and Hooks](validation.md): checking answers and reacting to
-  keys and changes
-- [Styling](styling.md): themes, colors, frames, sizes and wording
-- [Keys and Cancelling](keys.md): key bindings, Esc and Ctrl+C, and testing
-  prompts with scripted keys
-- [Recipes](recipes.md): worked examples
-- [API Reference](references/index.md): every class, argument and style key
-- [Changelog](changelog.md): what changed in each release
+- [Getting Started](getting-started.md)
+- [Controls](controls.md)
+- [Dialogs](dialogs.md)
+- [Validation and Hooks](validation.md)
+- [Styling](styling.md)
+- [Keys and Cancelling](keys.md)
+- [Recipes](recipes.md)
+- [API Reference](references/index.md)
+- [Changelog](changelog.md)

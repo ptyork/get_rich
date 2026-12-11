@@ -139,9 +139,8 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                 Whether to clear the control from the console after exit.
             cancellable (bool | None):
                 Whether Esc cancels the control (run() then returns None).
-                None uses the control's default: choosers can be cancelled;
-                Input, TextArea and Confirm can't, so they always return an
-                answer. Ctrl+C always raises KeyboardInterrupt.
+                None uses the control's default: True for choosers, False
+                for Input, TextArea and Confirm.
             keybindings (Mapping[str, Sequence[str]] | None):
                 Key binding overrides, merged with the control's defaults:
                 actions you leave out keep their default keys. See each
@@ -786,7 +785,7 @@ class BaseControl(Generic[ResultT], metaclass=GoogleDocstringInheritanceInitMeta
                     key = key_reader.read_key()
                     if not key:
                         continue
-                    if key == "CTRL_C":  # never a cancel: stop the program, like input()
+                    if key == "CTRL_C":
                         raise KeyboardInterrupt
 
                     # The next key clears an error. An overlay hides the control,

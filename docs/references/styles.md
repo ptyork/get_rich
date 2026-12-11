@@ -1,13 +1,12 @@
 # Styles
 
-Pass styles as a dictionary with only the keys you want to change. Every value
-not named keeps its default. Style values are
+Pass a dict with only the keys you want to change. Style values are
 [Rich style strings](https://rich.readthedocs.io/en/stable/style.html) such as
 `"bold white on dark_blue"`.
 
 ## Themes
 
-Ready-made styles that work on every control and on a `Dialog`:
+Themes work on every control and on a `Dialog`.
 
 - **Originals:** `OCEAN_BLUE`, `FOREST_GREEN`, `SUNSET_ORANGE`, `PURPLE_HAZE`,
   `CYBERPUNK`, `MATRIX`, `BUBBLEGUM`, `TERMINAL_CLASSIC`, `MIDNIGHT_BLUE`,
@@ -22,13 +21,9 @@ Each theme is a `ThemeStyles`: chooser styles plus `button_style` and
 each name to its theme. To adjust one, copy it:
 `styles={**OCEAN_BLUE, "selection_caret": "→"}`.
 
-Every theme uses fixed (hex) colors, so it looks the same whatever color
-scheme your terminal uses. All text has at least 4.5:1 contrast with its
-background and every border at least 3:1 (WCAG AA), and a dialog's buttons
-stand out from the dialog's background, both in truecolor and in
-the 256-color fallback Rich uses on terminals without truecolor. Where a
-theme's published palette fell short, the nearest color that passes is used
-instead, so a few colors differ slightly from the originals.
+Themes use fixed hex colors. Text has at least 4.5:1 contrast and borders 3:1
+(WCAG AA), in truecolor and in 256 colors. Where a published palette fell
+short, the nearest passing color is used.
 
 ::: get_rich.ThemeStyles
 
@@ -54,11 +49,8 @@ instead, so a few colors differ slightly from the originals.
 
 ## Notes
 
-Four presets for `Note`, each with its own glyph so it's recognizable without
-color: `NOTE_DANGER` (×, white on red), `NOTE_WARNING` (!, black on yellow),
-`NOTE_SUCCESS` (✓, white on green) and `NOTE_INFO` (i, in the surrounding
-colors). The colored ones use fixed colors that pass WCAG AA, and keep them
-inside any theme or dialog.
+Presets for `Note`: `NOTE_DANGER` (×, white on red), `NOTE_WARNING` (!, black
+on yellow), `NOTE_SUCCESS` (✓, white on green) and `NOTE_INFO` (i, no colors).
 
 ::: get_rich.NoteStyles
     options:

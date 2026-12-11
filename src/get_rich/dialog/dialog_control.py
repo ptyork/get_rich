@@ -729,7 +729,7 @@ class Dialog:
                     key = key_reader.read_key()
                     if not key:
                         continue
-                    if key == "CTRL_C":  # never a cancel: stop the program, like input()
+                    if key == "CTRL_C":
                         raise KeyboardInterrupt
 
                     if self.on_key:

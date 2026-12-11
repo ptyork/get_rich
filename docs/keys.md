@@ -12,7 +12,7 @@
 | home / end | Home / End | Home / End | Home / End |
 | page_up / page_down | Page Up / Page Down (`TextArea`) | Page Up / Page Down | |
 | backspace / delete | Backspace / Delete | Backspace (in the filter) | |
-| tab | Tab (`TextArea`, expands to `tab_size` spaces) | | |
+| tab | Tab (`TextArea`) | | |
 | select | | Space (`MultiChooser`) | |
 
 In a `Dialog`, Tab and Shift+Tab move between controls, and Enter moves to
@@ -20,8 +20,7 @@ the next one.
 
 ## Changing keys
 
-Pass `keybindings` with the actions to change; the rest keep their defaults.
-Each action takes a list of keys:
+Pass `keybindings` with the actions to change. Each takes a list of keys:
 
 ```python
 from get_rich import Chooser, TextArea
@@ -36,53 +35,28 @@ Chooser(
 TextArea(keybindings={"newline": ["ENTER"], "confirm": ["CTRL_D"]}).run()
 ```
 
-Key names are the printable character itself (`"q"`, `"Q"`, `"?"`) or one
-of: `ENTER`, `TAB`, `SHIFT_TAB`, `ESC`, `BACKSPACE`, `SPACE`, `UP_ARROW`,
+Key names are a printable character (`"q"`, `"Q"`, `"?"`) or one of:
+`ENTER`, `TAB`, `SHIFT_TAB`, `ESC`, `BACKSPACE`, `SPACE`, `UP_ARROW`,
 `DOWN_ARROW`, `LEFT_ARROW`, `RIGHT_ARROW`, `HOME`, `END`, `PAGE_UP`,
 `PAGE_DOWN`, `INSERT`, `DELETE`, `F1` to `F12`, `CTRL_A` to `CTRL_Z`, and
 `CTRL_` with an arrow, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN` or `DELETE`.
-Not every terminal sends every combination; Ctrl+Enter usually arrives as
-`CTRL_J`.
+Ctrl+Enter usually arrives as `CTRL_J`.
 
-For a key that does something other than an existing action, use an
-[`on_key` hook](validation.md#reacting-to-keys).
+For other keys, use an [`on_key` hook](validation.md#reacting-to-keys).
 
 ## Cancelling
 
-Esc cancels a control only if it's `cancellable`, and its footer says so with
-"Esc Cancel". `run()` then returns `None` (or `(None, None)`), and the control
-leaves nothing on screen, even with `transient=False`.
+Esc cancels choosers, and dialogs that have a cancel button. `Input`,
+`TextArea` and `Confirm` need `cancellable=True`, and `cancellable=False`
+stops a chooser being cancelled. A cancelled control returns `None`, or
+`(None, None)` where it would return a tuple.
 
-| Control | Cancellable by default |
-|---|---|
-| `Chooser`, `MultiChooser`, `ShortcutChooser`, `FileChooser` | yes: backing out of a menu is expected |
-| `Input`, `TextArea`, `Confirm` | no: they ask a question, so `run()` always returns an answer |
-| `Dialog` | yes, if it has a cancel button (a `Button` without `on_press`) for Esc to press |
-
-Pass `cancellable=True` or `cancellable=False` to change it. In a chooser
-with filtering, the first Esc clears the filter text and the next one
-cancels. Inside a `Dialog`, Esc also clears a focused chooser's filter text
-first, and otherwise presses the dialog's cancel button.
-
-Ctrl+C is never a cancel: it raises `KeyboardInterrupt`, like `input()` and
-every other Python program, after putting the terminal back to normal.
-
-!!! note "Platform notes"
-    - **Windows:** Works in Windows Terminal, PowerShell and `cmd.exe`. Git Bash
-      / Mintty PTYs on Windows aren't supported by Python's `msvcrt` (use
-      Windows Terminal or `winpty`). Multi-line paste sends Enter (`\r`) per
-      line rather than bracketed paste.
-    - **macOS and Linux:** Uses `termios` with bracketed paste enabled only on
-      attached TTYs (so prompting on `stderr` never pollutes captured `stdout`).
-    - **Legacy / non-UTF consoles:** Multi-line dialog focus brackets and
-      chooser markers automatically degrade to ASCII (`|`, `(*)` / `( )`,
-      `[x]` / `[ ]`).
+In a chooser with filter text, the first Esc clears the filter.
 
 ## Testing with scripted keys
 
-`run()` takes a `reader`: anything with a `read_key()` method that returns the
-next key name, used as a context manager. Pass one with a list of keys to
-test your prompts without a terminal:
+`run()` takes a `reader`: a context manager with a `read_key()` method. Pass
+one that returns a list of keys to test prompts without a terminal:
 
 ```python
 from io import StringIO
@@ -116,15 +90,13 @@ def test_pick_second_color() -> None:
 
 def test_name_is_required() -> None:
     name = Input(validators=lambda value: bool(value.strip()), console=quiet_console())
-    # Enter on an empty name is rejected, so the control waits for more keys.
+    # The first Enter is rejected, so the control reads more keys.
     assert name.run(reader=ScriptedKeys("ENTER", "A", "d", "a", "ENTER")) == "Ada"
 ```
 
-A space is `"SPACE"`. The `Console(file=StringIO())` keeps the drawing out of
-your test output.
+A space is `"SPACE"`.
 
-To read keys yourself, `get_key_reader()` returns the reader the controls
-use, for the current platform:
+To read keys yourself, use `get_key_reader()`:
 
 ```python
 from get_rich import get_key_reader

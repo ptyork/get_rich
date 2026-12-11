@@ -1,13 +1,8 @@
 # Controls
 
-Every control takes the shared arguments documented under
-[BaseControl](#get_rich.BaseControl) (frame text, size, styles, messages, key
-bindings and hooks) as well as its own arguments listed here.
-
-Hook arguments are typed to the control they belong to. Where a signature says
-`Self`, it means the control's own class: a `before_run` passed to a `Chooser`
-receives that `Chooser`, and one passed to a `MultiChooser` receives the
-`MultiChooser`.
+Arguments shared by every control are listed under
+[BaseControl](#get_rich.BaseControl). In hook signatures, `Self` is the
+control's own class.
 
 ::: get_rich.Input
 
